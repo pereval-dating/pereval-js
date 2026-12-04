@@ -1,0 +1,52 @@
+{
+  "name": "pereval-dating",
+  "version": "1.0.0",
+  "description": "Server-side JavaScript and TypeScript SDK for the Pereval partner API",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc && esbuild src/index.ts --bundle --platform=node --format=cjs --outfile=dist/index.cjs && cp dist/index.d.ts dist/index.d.cts",
+    "test": "npm run build && tsc --strict --noEmit --module NodeNext --target ES2022 examples/*.ts tests/types.ts && node --test tests/*.test.mjs",
+    "prepack": "npm run build",
+    "test:sandbox": "npm run build && node tests/sandbox.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "axios": "^1.22.0",
+    "esbuild": "^0.27.7",
+    "pino": "^9.14.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "undici": "^6.29.2",
+    "winston": "^3.19.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pereval-dating/pereval-js.git"
+  },
+  "homepage": "https://github.com/pereval-dating/pereval-js",
+  "bugs": {
+    "url": "https://github.com/pereval-dating/pereval-js/issues"
+  }
+}

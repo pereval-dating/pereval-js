@@ -1,0 +1,135 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { createRequire } from "node:module";
+import {
+  Client,
+  ApiError,
+  RpcError,
+  Webhooks,
+} from "pereval-dating";
+const fixture = (name) =>
+  JSON.parse(readFileSync(new URL("./" + name + ".json", import.meta.url)));
+test("all routes and authentication", async () => {
+  const seen = new Set();
+  const c = new Client("partner", {
+    commerceKey: "shop",
+    transport: async (r) => {
+      const path = new URL(r.url).pathname;
+      seen.add(r.method + " " + path);
+      assert.equal(r.redirect, "manual");
+      const probe = ["/healthz", "/readyz"].includes(path);
+      assert.equal(
+        r.headers.get("authorization"),
+        probe ? null : "Bearer partner",
+      );
+      assert.equal(
+        r.headers.get("x-commerce-key"),
+        path === "/v1/commerce/orders" ? "shop" : null,
+      );
+      if (probe) return new Response("ok");
+      if (path.includes("/photos/"))
+        return new Response("image", {
+          headers: { "Content-Type": "image/jpeg" },
+        });
+      return Response.json(
+        path === "/mcp" ? { id: 1, jsonrpc: "2.0", result: {} } : {},
+      );
+    },
+  });
+  for (const [g, m, args] of fixture("calls")) await c[g][m](...args);
+  assert.deepEqual([...seen].sort(), fixture("routes"));
+  assert.equal(
+    typeof createRequire(import.meta.url)("pereval-dating").Client,
+    "function",
+  );
+});
+test("encoding, headers, body and middleware", async () => {
+  const requests = [],
+    logs = [];
+  const c = new Client("secret", {
+    middleware: [
+      (next) => (r) => {
+        r.headers.set("x-test", "yes");
+        return next(r);
+      },
+    ],
+    logger: (l) => logs.push(l),
+    transport: async (r) => {
+      requests.push(r);
+      return Response.json({});
+    },
+  });
+  await c.feed.list("a/b", { limit: 3, hidden: false, skip: null }, "feed1");
+  await c.likes.withdraw("me", "peer", "action1");
+  await c.messages.markRead("match", "me", "msg");
+  assert.equal(
+    requests[0].url,
+    "https://api.pereval.dating/v1/members/a%2Fb/feed?limit=3&hidden=false",
+  );
+  assert.equal(requests[0].headers.get("x-feed-request-ref"), "feed1");
+  assert.equal(requests[1].headers.get("x-action-ref"), "action1");
+  assert.equal(requests[1].headers.get("x-test"), "yes");
+  assert.equal(new URL(requests[1].url).search, "?from=me");
+  assert.deepEqual(await requests[2].json(), { as: "me", up_to: "msg" });
+  assert.deepEqual(Object.keys(logs[0]).sort(), [
+    "durationMs",
+    "level",
+    "method",
+    "status",
+  ]);
+});
+test("reject invalid inputs, redirects and failed requests without retry", async () => {
+  let calls = 0;
+  const c = new Client("test", {
+    transport: async () => {
+      calls++;
+      return Response.json(
+        { error: "invalid", message: "detail" },
+        { status: 422 },
+      );
+    },
+  });
+  await assert.rejects(c.commerce.order("q", "r"), /commerce key/);
+  await assert.rejects(c.feed.list(".."), TypeError);
+  await assert.rejects(
+    c.likes.dislike("a", "b"),
+    (e) =>
+      e instanceof ApiError &&
+      e.status === 422 &&
+      e.code === "invalid" &&
+      e.detail === "detail",
+  );
+  assert.equal(calls, 1);
+  for (const status of [302, 503])
+    await assert.rejects(
+      new Client("test", {
+        transport: async () => new Response("", { status }),
+      }).health.live(),
+      ApiError,
+    );
+  await assert.rejects(
+    new Client("test", {
+      transport: async () =>
+        Response.json({ error: { code: -1, message: "bad" } }),
+    }).mcp.call("method"),
+    RpcError,
+  );
+  assert.throws(() => new Client("test", { origin: "http://example.org" }));
+});
+test("verify original webhook bytes and validate envelope", () => {
+  const hooks = new Webhooks("test");
+  const event = {
+    type: "like",
+    id: "id",
+    created_at: "2026-01-01T00:00:00Z",
+    data: {},
+  };
+  const bytes = Buffer.from(JSON.stringify(event));
+  const sign = (b) =>
+    "sha256=" + createHmac("sha256", "test").update(b).digest("hex");
+  assert.deepEqual(hooks.parse(bytes, sign(bytes)), event);
+  assert.equal(hooks.verify(bytes, sign("other")), false);
+  assert.throws(() => hooks.parse("{}", sign("{}")));
+});
