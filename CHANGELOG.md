@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 — 2026-12-04
+
+Include the Node.js types used by the public declarations. TypeScript projects can now install the SDK without adding a separate types package.
+
 ## 1.0.0 — 2026-12-04
 
 Initial release of the JavaScript and TypeScript SDK for Pereval partner API 1.0.1.

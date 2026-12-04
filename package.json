@@ -1,6 +1,6 @@
 {
   "name": "pereval-dating",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Server-side JavaScript and TypeScript SDK for the Pereval partner API",
   "license": "MIT",
   "type": "module",
@@ -32,7 +32,6 @@
     "test:sandbox": "npm run build && node tests/sandbox.mjs"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
     "axios": "^1.22.0",
     "esbuild": "^0.27.7",
     "pino": "^9.14.0",
@@ -48,5 +47,8 @@
   "homepage": "https://github.com/pereval-dating/pereval-js",
   "bugs": {
     "url": "https://github.com/pereval-dating/pereval-js/issues"
+  },
+  "dependencies": {
+    "@types/node": "^20.19.43"
   }
 }
