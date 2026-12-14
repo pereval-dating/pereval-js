@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 — 2026-12-14
+
+- Cover all 53 operations in Partner API 1.3.0.
+- Add integration settings, directional chat capabilities, chat attachments, replies and message likes, reviewed profile videos and anonymous MCP demo calls.
+
 ## 1.0.1 — 2026-12-04
 
 Include the Node.js types used by the public declarations. TypeScript projects can now install the SDK without adding a separate types package.

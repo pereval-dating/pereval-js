@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/pereval-dating/pereval-js/blob/main/LICENSE)
 [API documentation](https://pereval.dating/en/docs/) · [API reference](https://pereval.dating/en/docs/reference/)
 
-Server-side client for the Pereval partner API, protocol 1.0.1. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
+Server-side client for the Pereval partner API, protocol 1.3.0. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
 
 ## Installation
 
@@ -65,3 +65,20 @@ Run `npm test`. Tests use local transports and require no partner credentials.
 Use two dedicated test partners with a small feed. Set `PARTNER_A` and `PARTNER_B` through your environment. Optionally set `PEREVAL_ORIGIN` to a trusted HTTPS API origin. Run `npm run test:sandbox` after installing dependencies. The test checks both partners for sandbox mode before writing. It creates two synthetic members, verifies batch updates, discovery, mutual likes, message deduplication, read receipts, event pagination and validation errors, then requests removal of its test members. Test events can still reach configured webhooks. Run this separately from the offline suite.
 
 MIT license.
+
+
+## API 1.3.0
+
+Check the platform’s integration settings with `await client.integration.get()` and the viewer’s
+directional chat capabilities with `await client.matches.capabilities(matchId, viewer)` before enabling attachment controls.
+Use `await client.messages.sendPhoto(matchId, input)` to send a chat photo, or the corresponding voice and video-note methods.
+Reuse the sender’s `client_message_id` on retries. Message requests accept `reply_to`, and
+history includes reaction and attachment metadata.
+
+Profile video HEAD and GET are anonymous. For example, `await client.media.headVideo(asset)` reads asset headers.
+Voice and video downloads accept an optional HTTP byte range. The public MCP demo call
+`await client.mcp.demo("tools/list")` never sends the partner key.
+
+Download protected profile photos from your backend using the authorized viewer’s external
+ID. Derive the photo key from the lowercase hexadecimal SHA-256 digest of the exact URL
+in `photos[]`. See [the published OpenAPI contract](https://pereval.dating/openapi.yaml).

@@ -3,12 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
-import {
-  Client,
-  ApiError,
-  RpcError,
-  Webhooks,
-} from "pereval-dating";
+import { Client, ApiError, RpcError, Webhooks } from "pereval-dating";
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL("./" + name + ".json", import.meta.url)));
 test("all routes and authentication", async () => {
@@ -22,19 +17,49 @@ test("all routes and authentication", async () => {
       const probe = ["/healthz", "/readyz"].includes(path);
       assert.equal(
         r.headers.get("authorization"),
-        probe ? null : "Bearer partner",
+        probe || path === "/mcp/demo" || path.startsWith("/v1/media/video/")
+          ? null
+          : "Bearer partner",
       );
       assert.equal(
         r.headers.get("x-commerce-key"),
         path === "/v1/commerce/orders" ? "shop" : null,
       );
       if (probe) return new Response("ok");
+      if (path.startsWith("/v1/media/video/")) {
+        assert.equal(
+          r.headers.get("range"),
+          r.method === "HEAD" ? null : "bytes=2-5",
+        );
+        return new Response(r.method === "HEAD" ? null : "clip", {
+          status: r.method === "HEAD" ? 200 : 206,
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Range": "bytes 2-5/10",
+          },
+        });
+      }
+      if (/\/messages\/id\/(photo|voice|video-note)$/.test(path)) {
+        const mime = path.endsWith("/photo")
+          ? "image/jpeg"
+          : path.endsWith("/voice")
+            ? "audio/mp4"
+            : "video/mp4";
+        assert.equal(new URL(r.url).searchParams.get("as"), "me");
+        return new Response("media", { headers: { "Content-Type": mime } });
+      }
+      if (r.method === "PUT" && path.endsWith("/messages/id/like")) {
+        assert.deepEqual(await r.json(), { as: "me", liked: false });
+        return new Response(null, { status: 204 });
+      }
       if (path.includes("/photos/"))
         return new Response("image", {
           headers: { "Content-Type": "image/jpeg" },
         });
       return Response.json(
-        path === "/mcp" ? { id: 1, jsonrpc: "2.0", result: {} } : {},
+        ["/mcp", "/mcp/demo"].includes(path)
+          ? { id: 1, jsonrpc: "2.0", result: {} }
+          : {},
       );
     },
   });

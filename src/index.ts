@@ -111,7 +111,38 @@ export type Profile = {
     flags?: Flags;
   };
 };
+export type MediaResponse = { bytes: Buffer; headers: Headers; status: number };
+export type MatchCapabilities = {
+  can_send_photo: boolean;
+  can_send_voice: boolean;
+  can_send_video_note: boolean;
+};
+export type IntegrationUpdate = {
+  integration_protocol_version?: string | null;
+  capabilities?: Partial<
+    Record<
+      "chat.photos.receive" | "chat.voice.receive" | "chat.video_note.receive",
+      boolean
+    >
+  >;
+};
+export type Integration = {
+  integration_protocol_version: string | null;
+  capabilities: Record<string, boolean>;
+};
+export type AttachmentInput = {
+  from: string;
+  client_message_id: string;
+  reply_to?: string;
+};
+
 export type Message = {
+  has_photo?: boolean;
+  voice_duration_ms?: number;
+  video_duration_ms?: number;
+  liked?: boolean;
+  like_version?: number;
+  reply_to?: string;
   id: string;
   from: string;
   client_message_id?: string;
@@ -171,6 +202,7 @@ export type LikeInput = {
   message?: string;
 };
 export type MessageInput = {
+  reply_to?: string;
   from: string;
   text: string;
   client_message_id?: string;
@@ -203,6 +235,9 @@ export type MatchPage = {
   }>;
 };
 export type Capabilities = {
+  chat_photos: boolean;
+  chat_voice: boolean;
+  chat_video_notes: boolean;
   protocol_version: string;
   mode: "sandbox" | "live";
   commerce_enabled: boolean;
@@ -230,7 +265,7 @@ export type EventPage = {
 };
 export type MessagePage = { items: Array<Message> };
 
-const max = 15 * 1024 * 1024;
+const max = 21 * 1024 * 1024;
 function segment(value: string): string {
   if (typeof value !== "string" || !value || value === "." || value === "..")
     throw new TypeError("Invalid path segment");
@@ -251,7 +286,7 @@ async function read(response: Response): Promise<Buffer> {
       length += value.length;
       if (length > max) {
         await reader.cancel();
-        throw new RangeError("Response exceeds 15 MiB");
+        throw new RangeError("Response exceeds 21 MiB");
       }
       chunks.push(value);
     }
@@ -349,6 +384,7 @@ export class Client {
       query?: Query;
       body?: unknown;
       headers?: Record<string, string | undefined>;
+      media?: readonly string[];
     } = {},
   ): Promise<T> {
     const url = new URL(this.#origin + path);
@@ -356,7 +392,8 @@ export class Client {
       if (v != null) url.searchParams.set(k, String(v));
     const headers = new Headers({ "Content-Type": "application/json" });
     const probe = path === "/healthz" || path === "/readyz";
-    if (!probe) headers.set("Authorization", "Bearer " + this.#key);
+    if (!probe && path !== "/mcp/demo" && !path.startsWith("/v1/media/video/"))
+      headers.set("Authorization", "Bearer " + this.#key);
     if (path === "/v1/commerce/orders") {
       if (!this.#commerce.trim()) throw new Error("Missing commerce key");
       headers.set("X-Commerce-Key", this.#commerce);
@@ -389,6 +426,16 @@ export class Client {
           typeof error.message === "string" ? error.message : "",
         );
       }
+      if (options.media) {
+        const mime = res.headers.get("content-type")?.split(";", 1)[0].trim();
+        if (
+          !mime ||
+          !options.media.includes(mime) ||
+          (method !== "HEAD" && !bytes.length)
+        )
+          throw new Error("Invalid media response");
+        return { bytes, headers: res.headers, status } as T;
+      }
       if (probe) {
         if (bytes.toString() !== "ok")
           throw new Error("Unexpected health response");
@@ -418,7 +465,7 @@ export class Client {
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
       );
       if (!object(value)) throw new Error("Expected JSON object");
-      if (path === "/mcp") {
+      if (path === "/mcp" || path === "/mcp/demo") {
         if (object(value.error))
           throw new RpcError(
             Number(value.error.code),
@@ -540,7 +587,31 @@ export class Client {
         query: { limit: limit },
       }),
   };
+  readonly integration = {
+    get: () => this.request<Integration>("GET", "/v1/integration"),
+    update: (input: IntegrationUpdate) =>
+      this.request<Integration>("PATCH", "/v1/integration", { body: input }),
+  };
+  readonly media = {
+    getVideo: (asset: string, range?: string) =>
+      this.request<MediaResponse>("GET", `/v1/media/video/${segment(asset)}`, {
+        headers: { Range: range },
+        media: ["video/mp4", "image/jpeg", "image/png", "image/webp"],
+      }),
+    headVideo: (asset: string, range?: string) =>
+      this.request<MediaResponse>("HEAD", `/v1/media/video/${segment(asset)}`, {
+        headers: { Range: range },
+        media: ["video/mp4", "image/jpeg", "image/png", "image/webp"],
+      }),
+  };
   readonly matches = {
+    capabilities: (match: string, viewer: string) =>
+      this.request<MatchCapabilities>(
+        "GET",
+        `/v1/matches/${segment(match)}/capabilities`,
+        { query: { as: viewer } },
+      ),
+
     list: async (id: string): Promise<MatchPage> =>
       this.request<MatchPage>("GET", `/v1/members/${segment(id)}/matches`),
     end: async (
@@ -558,6 +629,74 @@ export class Client {
       }),
   };
   readonly messages = {
+    sendPhoto: (
+      match: string,
+      input: AttachmentInput & { photo_jpeg: string; text?: string },
+    ) =>
+      this.request<Message>("POST", `/v1/matches/${segment(match)}/photos`, {
+        body: input,
+      }),
+    sendVoice: (match: string, input: AttachmentInput & { audio: string }) =>
+      this.request<Message>("POST", `/v1/matches/${segment(match)}/voice`, {
+        body: input,
+      }),
+    sendVideoNote: (
+      match: string,
+      input: AttachmentInput & { video: string },
+    ) =>
+      this.request<Message>(
+        "POST",
+        `/v1/matches/${segment(match)}/video-note`,
+        { body: input },
+      ),
+    getPhoto: (match: string, message: string, viewer: string) =>
+      this.request<MediaResponse>(
+        "GET",
+        `/v1/matches/${segment(match)}/messages/${segment(message)}/photo`,
+        {
+          query: { as: viewer },
+          media: ["image/jpeg"],
+        },
+      ),
+    getVoice: (
+      match: string,
+      message: string,
+      viewer: string,
+      range?: string,
+    ) =>
+      this.request<MediaResponse>(
+        "GET",
+        `/v1/matches/${segment(match)}/messages/${segment(message)}/voice`,
+        {
+          query: { as: viewer },
+          headers: { Range: range },
+          media: ["audio/mp4"],
+        },
+      ),
+    getVideoNote: (
+      match: string,
+      message: string,
+      viewer: string,
+      range?: string,
+    ) =>
+      this.request<MediaResponse>(
+        "GET",
+        `/v1/matches/${segment(match)}/messages/${segment(message)}/video-note`,
+        {
+          query: { as: viewer },
+          headers: { Range: range },
+          media: ["video/mp4"],
+        },
+      ),
+    setLike: (match: string, message: string, viewer: string, liked: boolean) =>
+      this.request<Payload>(
+        "PUT",
+        `/v1/matches/${segment(match)}/messages/${segment(message)}/like`,
+        {
+          body: { as: viewer, liked },
+        },
+      ),
+
     send: async (matchId: string, message: MessageInput): Promise<Message> =>
       this.request<Message>(
         "POST",
@@ -663,8 +802,15 @@ export class Client {
       }),
   };
   readonly mcp = {
+    demo: (method: string, params?: Payload) =>
+      this.request<unknown>("POST", "/mcp/demo", {
+        headers: { Accept: "application/json, text/event-stream" },
+        body: { jsonrpc: "2.0", id: 1, method, params },
+      }),
+
     call: async (method: string, params?: Payload): Promise<unknown> =>
       this.request<unknown>("POST", `/mcp`, {
+        headers: { Accept: "application/json, text/event-stream" },
         body: { jsonrpc: "2.0", id: 1, method: method, params },
       }),
   };

@@ -313,5 +313,126 @@
       "id",
       {}
     ]
+  ],
+  [
+    "integration",
+    "get",
+    []
+  ],
+  [
+    "integration",
+    "update",
+    [
+      {
+        "capabilities": {
+          "chat.photos.receive": true
+        }
+      }
+    ]
+  ],
+  [
+    "media",
+    "getVideo",
+    [
+      "id",
+      "bytes=2-5"
+    ]
+  ],
+  [
+    "media",
+    "headVideo",
+    [
+      "id"
+    ]
+  ],
+  [
+    "matches",
+    "capabilities",
+    [
+      "id",
+      "me"
+    ]
+  ],
+  [
+    "messages",
+    "sendPhoto",
+    [
+      "id",
+      {
+        "from": "me",
+        "client_message_id": "photo",
+        "photo_jpeg": "dGVzdA==",
+        "reply_to": "message"
+      }
+    ]
+  ],
+  [
+    "messages",
+    "sendVoice",
+    [
+      "id",
+      {
+        "from": "me",
+        "client_message_id": "voice",
+        "audio": "dGVzdA=="
+      }
+    ]
+  ],
+  [
+    "messages",
+    "sendVideoNote",
+    [
+      "id",
+      {
+        "from": "me",
+        "client_message_id": "note",
+        "video": "dGVzdA=="
+      }
+    ]
+  ],
+  [
+    "messages",
+    "getPhoto",
+    [
+      "id",
+      "id",
+      "me"
+    ]
+  ],
+  [
+    "messages",
+    "getVoice",
+    [
+      "id",
+      "id",
+      "me",
+      "bytes=2-5"
+    ]
+  ],
+  [
+    "messages",
+    "getVideoNote",
+    [
+      "id",
+      "id",
+      "me"
+    ]
+  ],
+  [
+    "messages",
+    "setLike",
+    [
+      "id",
+      "id",
+      "me",
+      false
+    ]
+  ],
+  [
+    "mcp",
+    "demo",
+    [
+      "tools/list"
+    ]
   ]
 ]
