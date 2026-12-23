@@ -22,3 +22,9 @@ new Client("test", {
   transport: undiciTransport(new Agent()),
   logger: winstonLogger(winston.createLogger()),
 });
+
+const membershipPatch: import("pereval-dating").MemberPatch = {
+  consent: { network: false },
+  height_cm: null,
+  share_read_receipts: false,
+};

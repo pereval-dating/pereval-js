@@ -17,16 +17,16 @@ test("all routes and authentication", async () => {
       const probe = ["/healthz", "/readyz"].includes(path);
       assert.equal(
         r.headers.get("authorization"),
-        probe || path === "/mcp/demo" || path.startsWith("/v1/media/video/")
+        probe || path === "/mcp/demo" || path.startsWith("/v2/media/video/")
           ? null
           : "Bearer partner",
       );
       assert.equal(
         r.headers.get("x-commerce-key"),
-        path === "/v1/commerce/orders" ? "shop" : null,
+        path === "/v2/commerce/orders" ? "shop" : null,
       );
       if (probe) return new Response("ok");
-      if (path.startsWith("/v1/media/video/")) {
+      if (path.startsWith("/v2/media/video/")) {
         assert.equal(
           r.headers.get("range"),
           r.method === "HEAD" ? null : "bytes=2-5",
@@ -91,7 +91,7 @@ test("encoding, headers, body and middleware", async () => {
   await c.messages.markRead("match", "me", "msg");
   assert.equal(
     requests[0].url,
-    "https://api.pereval.dating/v1/members/a%2Fb/feed?limit=3&hidden=false",
+    "https://api.pereval.dating/v2/members/a%2Fb/feed?limit=3&hidden=false",
   );
   assert.equal(requests[0].headers.get("x-feed-request-ref"), "feed1");
   assert.equal(requests[1].headers.get("x-action-ref"), "action1");
