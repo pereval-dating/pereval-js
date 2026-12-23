@@ -48,21 +48,24 @@ export type Pair = { from: string; to: string; erase?: boolean };
 export type Flags = Array<
   "link" | "phone" | "messenger" | "money" | "mass_text"
 >;
-export type MemberInput = {
+export type MemberInput = ({ birth_date: string } | { birth_year: number }) & {
   consent: {
     network: boolean;
     cross_language?: boolean;
     world?: boolean;
-    given_at: string;
-    text_version: string;
+    given_at?: string;
+    text_version?: string;
   };
   display_name: string;
-  birth_year: number;
+  birth_year?: number;
+  birth_date?: string;
+  share_read_receipts?: boolean;
+  updated_at?: string;
   gender: "male" | "female";
-  age_min: number;
-  age_max: number;
+  age_min?: number;
+  age_max?: number;
   languages: Array<string>;
-  city: { name?: string; country?: string; lat?: number; lon?: number };
+  city?: { name?: string; country?: string; lat?: number; lon?: number };
   bio?: string;
   photos: Array<string>;
   videos?: Array<Video>;
@@ -74,8 +77,7 @@ export type MemberInput = {
     verified_at?: string;
     check_id?: string;
   };
-  intents?: Array<"serious" | "casual" | "friendship" | "arrangement">;
-  arrangement_role?: "provider" | "seeker";
+  intents?: Array<"serious" | "casual" | "friendship">;
   last_active_at?: string;
   height_cm?: number;
   show_distance?: boolean;
@@ -83,6 +85,13 @@ export type MemberInput = {
 export type Video = { url: string; poster: string };
 export type VerificationStatus =
   "accepted" | "none" | "no_photos" | "partner_not_approved" | "photos_changed";
+export type MemberPatch = Partial<
+  Omit<MemberInput, "consent" | "verification" | "height_cm">
+> & {
+  consent?: Partial<MemberInput["consent"]>;
+  height_cm?: number | null;
+  verification?: MemberInput["verification"] | null;
+};
 export type Profile = {
   network_id: string;
   partner: { id?: string; name?: string };
@@ -101,7 +110,6 @@ export type Profile = {
   photo_verified: boolean;
   verified_by?: "partner";
   intents: Array<string>;
-  arrangement_role?: string;
   height_cm?: number;
   super_like?: {
     message?: string;
@@ -113,6 +121,10 @@ export type Profile = {
 };
 export type MediaResponse = { bytes: Buffer; headers: Headers; status: number };
 export type MatchCapabilities = {
+  can_send_text?: boolean;
+  can_reply?: boolean;
+  can_like_message?: boolean;
+  can_receive_read_receipts?: boolean;
   can_send_photo: boolean;
   can_send_voice: boolean;
   can_send_video_note: boolean;
@@ -121,7 +133,13 @@ export type IntegrationUpdate = {
   integration_protocol_version?: string | null;
   capabilities?: Partial<
     Record<
-      "chat.photos.receive" | "chat.voice.receive" | "chat.video_note.receive",
+      | "chat.read.track"
+      | "chat.read.receipts"
+      | "chat.replies.receive"
+      | "chat.likes.receive"
+      | "chat.photos.receive"
+      | "chat.voice.receive"
+      | "chat.video_note.receive",
       boolean
     >
   >;
@@ -215,6 +233,7 @@ export type MemberResult = {
 };
 export type BatchResult = {
   items: Array<{
+    local_id?: string;
     external_id: string;
     network_id?: string;
     photo_verified?: boolean;
@@ -392,9 +411,9 @@ export class Client {
       if (v != null) url.searchParams.set(k, String(v));
     const headers = new Headers({ "Content-Type": "application/json" });
     const probe = path === "/healthz" || path === "/readyz";
-    if (!probe && path !== "/mcp/demo" && !path.startsWith("/v1/media/video/"))
+    if (!probe && path !== "/mcp/demo" && !path.startsWith("/v2/media/video/"))
       headers.set("Authorization", "Bearer " + this.#key);
-    if (path === "/v1/commerce/orders") {
+    if (path === "/v2/commerce/orders") {
       if (!this.#commerce.trim()) throw new Error("Missing commerce key");
       headers.set("X-Commerce-Key", this.#commerce);
     }
@@ -442,7 +461,7 @@ export class Client {
         return {} as T;
       }
       if (
-        path.startsWith("/v1/members/") &&
+        path.startsWith("/v2/members/") &&
         path.split("/").length === 7 &&
         path.split("/")[4] === "photos"
       ) {
@@ -507,37 +526,50 @@ export class Client {
   };
   readonly capabilities = {
     get: async (): Promise<Capabilities> =>
-      this.request<Capabilities>("GET", `/v1/capabilities`),
+      this.request<Capabilities>("GET", `/v2/capabilities`),
   };
   readonly languages = {
     list: async (): Promise<LanguageList> =>
-      this.request<LanguageList>("GET", `/v1/languages`),
+      this.request<LanguageList>("GET", `/v2/languages`),
   };
   readonly members = {
-    upsert: async (id: string, profile: MemberInput): Promise<MemberResult> =>
-      this.request<MemberResult>("PUT", `/v1/members/${segment(id)}`, {
+    patch: async (localId: string | number, changes: MemberPatch) =>
+      this.request<MemberResult>(
+        "PATCH",
+        `/v2/members/${segment(String(localId))}`,
+        { body: changes },
+      ),
+
+    upsert: async (
+      id: string | number,
+      profile: MemberInput,
+    ): Promise<MemberResult> =>
+      this.request<MemberResult>("PUT", `/v2/members/${segment(String(id))}`, {
         body: profile,
       }),
     upsertBatch: async (
-      items: (MemberInput & { external_id: string })[],
+      items: (MemberInput &
+        ({ local_id: string | number } | { external_id: string }))[],
     ): Promise<BatchResult> =>
-      this.request<BatchResult>("PUT", `/v1/members`, {
+      this.request<BatchResult>("PUT", `/v2/members`, {
         body: { items: items },
       }),
-    touchBatch: async (externalIds: string[]): Promise<ActivityResult> =>
-      this.request<ActivityResult>("POST", `/v1/activity`, {
-        body: { external_ids: externalIds },
+    touchBatch: async (
+      localIds: (string | number)[],
+    ): Promise<ActivityResult> =>
+      this.request<ActivityResult>("POST", `/v2/activity`, {
+        body: { local_ids: localIds },
       }),
     touch: async (id: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/members/${segment(id)}/active`),
+      this.request<Payload>("POST", `/v2/members/${segment(id)}/active`),
     deactivate: async (id: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/members/${segment(id)}/deactivate`),
+      this.request<Payload>("POST", `/v2/members/${segment(id)}/deactivate`),
     restore: async (id: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/members/${segment(id)}/restore`),
+      this.request<Payload>("POST", `/v2/members/${segment(id)}/restore`),
     reinstate: async (id: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/members/${segment(id)}/reinstate`),
+      this.request<Payload>("POST", `/v2/members/${segment(id)}/reinstate`),
     remove: async (id: string, reason: string): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v1/members/${segment(id)}`, {
+      this.request<Payload>("DELETE", `/v2/members/${segment(id)}`, {
         query: { reason: reason },
       }),
   };
@@ -547,14 +579,14 @@ export class Client {
       filters?: Query,
       requestRef?: string,
     ): Promise<FeedPage> =>
-      this.request<FeedPage>("GET", `/v1/members/${segment(id)}/feed`, {
+      this.request<FeedPage>("GET", `/v2/members/${segment(id)}/feed`, {
         query: filters,
         headers: { "X-Feed-Request-Ref": requestRef },
       }),
   };
   readonly likes = {
     create: async (like: LikeInput, actionRef?: string): Promise<LikeResult> =>
-      this.request<LikeResult>("POST", `/v1/likes`, {
+      this.request<LikeResult>("POST", `/v2/likes`, {
         body: like,
         headers: { "X-Action-Ref": actionRef },
       }),
@@ -563,7 +595,7 @@ export class Client {
       to: string,
       actionRef?: string,
     ): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v1/likes/${segment(to)}`, {
+      this.request<Payload>("DELETE", `/v2/likes/${segment(to)}`, {
         query: { from: sender },
         headers: { "X-Action-Ref": actionRef },
       }),
@@ -572,34 +604,34 @@ export class Client {
       to: string,
       actionRef?: string,
     ): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v1/dislikes/${segment(to)}`, {
+      this.request<Payload>("DELETE", `/v2/dislikes/${segment(to)}`, {
         query: { from: sender },
         headers: { "X-Action-Ref": actionRef },
       }),
     dislike: async (sender: string, to: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/dislikes`, {
+      this.request<Payload>("POST", `/v2/dislikes`, {
         body: { from: sender, to: to },
       }),
     dislikeBatch: async (items: Payload[]): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/dislikes`, { body: { items: items } }),
+      this.request<Payload>("POST", `/v2/dislikes`, { body: { items: items } }),
     list: async (id: string, limit?: number): Promise<LikePage> =>
-      this.request<LikePage>("GET", `/v1/members/${segment(id)}/likes`, {
+      this.request<LikePage>("GET", `/v2/members/${segment(id)}/likes`, {
         query: { limit: limit },
       }),
   };
   readonly integration = {
-    get: () => this.request<Integration>("GET", "/v1/integration"),
+    get: () => this.request<Integration>("GET", "/v2/integration"),
     update: (input: IntegrationUpdate) =>
-      this.request<Integration>("PATCH", "/v1/integration", { body: input }),
+      this.request<Integration>("PATCH", "/v2/integration", { body: input }),
   };
   readonly media = {
     getVideo: (asset: string, range?: string) =>
-      this.request<MediaResponse>("GET", `/v1/media/video/${segment(asset)}`, {
+      this.request<MediaResponse>("GET", `/v2/media/video/${segment(asset)}`, {
         headers: { Range: range },
         media: ["video/mp4", "image/jpeg", "image/png", "image/webp"],
       }),
     headVideo: (asset: string, range?: string) =>
-      this.request<MediaResponse>("HEAD", `/v1/media/video/${segment(asset)}`, {
+      this.request<MediaResponse>("HEAD", `/v2/media/video/${segment(asset)}`, {
         headers: { Range: range },
         media: ["video/mp4", "image/jpeg", "image/png", "image/webp"],
       }),
@@ -608,36 +640,58 @@ export class Client {
     capabilities: (match: string, viewer: string) =>
       this.request<MatchCapabilities>(
         "GET",
-        `/v1/matches/${segment(match)}/capabilities`,
+        `/v2/matches/${segment(match)}/capabilities`,
         { query: { as: viewer } },
       ),
 
     list: async (id: string): Promise<MatchPage> =>
-      this.request<MatchPage>("GET", `/v1/members/${segment(id)}/matches`),
+      this.request<MatchPage>("GET", `/v2/members/${segment(id)}/matches`),
     end: async (
       matchId: string,
       by: string,
       erase: boolean = false,
       cooldownDays: number = 30,
     ): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v1/matches/${segment(matchId)}`, {
+      this.request<Payload>("DELETE", `/v2/matches/${segment(matchId)}`, {
         query: { by: by, erase: erase, cooldown_days: cooldownDays },
       }),
     clearHistory: async (matchId: string, actor: string): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/matches/${segment(matchId)}/clear`, {
+      this.request<Payload>("POST", `/v2/matches/${segment(matchId)}/clear`, {
         body: { as: actor },
       }),
   };
   readonly messages = {
+    remove: async (
+      matchId: string,
+      messageId: string,
+      localId: string | number,
+    ) =>
+      this.request<Payload>(
+        "DELETE",
+        `/v2/matches/${segment(String(matchId))}/messages/${segment(String(messageId))}`,
+        { query: { local_id: localId } },
+      ),
+    markReadWithSharing: async (
+      matchId: string,
+      localId: string | number,
+      upTo: string,
+      share: boolean,
+    ) =>
+      this.request<Payload>(
+        "POST",
+        `/v2/matches/${segment(String(matchId))}/read`,
+        { body: { local_id: localId, up_to: upTo, share: share } },
+      ),
+
     sendPhoto: (
       match: string,
       input: AttachmentInput & { photo_jpeg: string; text?: string },
     ) =>
-      this.request<Message>("POST", `/v1/matches/${segment(match)}/photos`, {
+      this.request<Message>("POST", `/v2/matches/${segment(match)}/photos`, {
         body: input,
       }),
     sendVoice: (match: string, input: AttachmentInput & { audio: string }) =>
-      this.request<Message>("POST", `/v1/matches/${segment(match)}/voice`, {
+      this.request<Message>("POST", `/v2/matches/${segment(match)}/voice`, {
         body: input,
       }),
     sendVideoNote: (
@@ -646,13 +700,13 @@ export class Client {
     ) =>
       this.request<Message>(
         "POST",
-        `/v1/matches/${segment(match)}/video-note`,
+        `/v2/matches/${segment(match)}/video-note`,
         { body: input },
       ),
     getPhoto: (match: string, message: string, viewer: string) =>
       this.request<MediaResponse>(
         "GET",
-        `/v1/matches/${segment(match)}/messages/${segment(message)}/photo`,
+        `/v2/matches/${segment(match)}/messages/${segment(message)}/photo`,
         {
           query: { as: viewer },
           media: ["image/jpeg"],
@@ -666,7 +720,7 @@ export class Client {
     ) =>
       this.request<MediaResponse>(
         "GET",
-        `/v1/matches/${segment(match)}/messages/${segment(message)}/voice`,
+        `/v2/matches/${segment(match)}/messages/${segment(message)}/voice`,
         {
           query: { as: viewer },
           headers: { Range: range },
@@ -681,7 +735,7 @@ export class Client {
     ) =>
       this.request<MediaResponse>(
         "GET",
-        `/v1/matches/${segment(match)}/messages/${segment(message)}/video-note`,
+        `/v2/matches/${segment(match)}/messages/${segment(message)}/video-note`,
         {
           query: { as: viewer },
           headers: { Range: range },
@@ -691,7 +745,7 @@ export class Client {
     setLike: (match: string, message: string, viewer: string, liked: boolean) =>
       this.request<Payload>(
         "PUT",
-        `/v1/matches/${segment(match)}/messages/${segment(message)}/like`,
+        `/v2/matches/${segment(match)}/messages/${segment(message)}/like`,
         {
           body: { as: viewer, liked },
         },
@@ -700,7 +754,7 @@ export class Client {
     send: async (matchId: string, message: MessageInput): Promise<Message> =>
       this.request<Message>(
         "POST",
-        `/v1/matches/${segment(matchId)}/messages`,
+        `/v2/matches/${segment(matchId)}/messages`,
         { body: message },
       ),
     list: async (
@@ -711,7 +765,7 @@ export class Client {
     ): Promise<MessagePage> =>
       this.request<MessagePage>(
         "GET",
-        `/v1/matches/${segment(matchId)}/messages`,
+        `/v2/matches/${segment(matchId)}/messages`,
         { query: { as: actor, before: before, limit: limit } },
       ),
     markRead: async (
@@ -719,23 +773,65 @@ export class Client {
       actor: string,
       upTo: string,
     ): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/matches/${segment(matchId)}/read`, {
+      this.request<Payload>("POST", `/v2/matches/${segment(matchId)}/read`, {
         body: { as: actor, up_to: upTo },
       }),
   };
   readonly events = {
     list: async (after: number = 0, limit: number = 100): Promise<EventPage> =>
-      this.request<EventPage>("GET", `/v1/events`, {
+      this.request<EventPage>("GET", `/v2/events`, {
         query: { after: after, limit: limit },
       }),
   };
   readonly moderation = {
+    blocks: async (localId: string | number, after?: string) =>
+      this.request<Payload>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/blocks`,
+        { query: { after: after } },
+      ),
+    unblock: async (localId: string | number, blockId: string) =>
+      this.request<Payload>(
+        "DELETE",
+        `/v2/members/${segment(String(localId))}/blocks/${segment(String(blockId))}`,
+      ),
+    member: async (localId: string | number) =>
+      this.request<Payload>("GET", `/v2/moderation/member`, {
+        query: { local_id: localId },
+      }),
+    memberAction: async (input: Payload) =>
+      this.request<Payload>("POST", `/v2/moderation/member`, { body: input }),
+    cases: async (state?: string, offset?: number) =>
+      this.request<Payload>("GET", `/v2/moderation/cases`, {
+        query: { state: state, offset: offset },
+      }),
+    evidence: async (caseId: string) =>
+      this.request<Payload>(
+        "POST",
+        `/v2/moderation/cases/${segment(String(caseId))}/evidence`,
+      ),
+    material: async (caseId: string, itemId: string) =>
+      this.request<Payload>(
+        "POST",
+        `/v2/moderation/cases/${segment(String(caseId))}/materials/${segment(String(itemId))}`,
+      ),
+    context: async (caseId: string, itemId: string, reason: string) =>
+      this.request<Payload>(
+        "POST",
+        `/v2/moderation/cases/${segment(String(caseId))}/materials/${segment(String(itemId))}/context`,
+        { body: { reason: reason } },
+      ),
+    act: async (input: Payload) =>
+      this.request<Payload>("POST", `/v2/moderation/actions`, { body: input }),
+    reportItem: async (input: Payload) =>
+      this.request<Payload>("POST", `/v2/reports`, { body: input }),
+
     block: async (
       sender: string,
       to: string,
       erase: boolean = false,
     ): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/blocks`, {
+      this.request<Payload>("POST", `/v2/blocks`, {
         body: { from: sender, to: to, erase: erase },
       }),
     report: async (
@@ -744,7 +840,7 @@ export class Client {
       reason: string,
       comment: string = "",
     ): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/reports`, {
+      this.request<Payload>("POST", `/v2/reports`, {
         body: { from: sender, to: to, reason: reason, comment: comment },
       }),
   };
@@ -755,49 +851,49 @@ export class Client {
       returnUrl: string,
       photos: PhotoCheckInput["photos"],
     ): Promise<PhotoCheck> =>
-      this.request<PhotoCheck>("POST", `/v1/photo-checks`, {
+      this.request<PhotoCheck>("POST", `/v2/photo-checks`, {
         body: { ref: ref, lang: lang, return_url: returnUrl, photos: photos },
       }),
     getCheck: async (id: string): Promise<PhotoCheck> =>
-      this.request<PhotoCheck>("GET", `/v1/photo-checks/${segment(id)}`),
+      this.request<PhotoCheck>("GET", `/v2/photo-checks/${segment(id)}`),
     browse: async (viewer: string, peer: string, key: string): Promise<Photo> =>
       this.request<Photo>(
         "GET",
-        `/v1/members/${segment(viewer)}/photos/${segment(peer)}/${segment(key)}`,
+        `/v2/members/${segment(viewer)}/photos/${segment(peer)}/${segment(key)}`,
       ),
   };
   readonly commerce = {
     catalog: async (): Promise<Payload> =>
-      this.request<Payload>("GET", `/v1/commerce/catalog`),
+      this.request<Payload>("GET", `/v2/commerce/catalog`),
     balance: async (): Promise<Payload> =>
-      this.request<Payload>("GET", `/v1/commerce/balance`),
+      this.request<Payload>("GET", `/v2/commerce/balance`),
     quote: async (
       member: string,
       sku: string,
       quantity: number,
     ): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/commerce/quotes`, {
+      this.request<Payload>("POST", `/v2/commerce/quotes`, {
         body: { member: member, sku: sku, quantity: quantity },
       }),
     order: async (
       quoteId: string,
       externalOrderRef: string,
     ): Promise<Payload> =>
-      this.request<Payload>("POST", `/v1/commerce/orders`, {
+      this.request<Payload>("POST", `/v2/commerce/orders`, {
         body: { quote_id: quoteId, external_order_ref: externalOrderRef },
       }),
     grants: async (id: string): Promise<Payload> =>
-      this.request<Payload>("GET", `/v1/members/${segment(id)}/entitlements`),
+      this.request<Payload>("GET", `/v2/members/${segment(id)}/entitlements`),
     incognito: async (id: string): Promise<Payload> =>
-      this.request<Payload>("GET", `/v1/members/${segment(id)}/incognito`),
+      this.request<Payload>("GET", `/v2/members/${segment(id)}/incognito`),
     setIncognito: async (id: string, enabled: boolean): Promise<Payload> =>
-      this.request<Payload>("PUT", `/v1/members/${segment(id)}/incognito`, {
+      this.request<Payload>("PUT", `/v2/members/${segment(id)}/incognito`, {
         body: { enabled: enabled },
       }),
     boost: async (id: string): Promise<Payload> =>
-      this.request<Payload>("GET", `/v1/members/${segment(id)}/boost`),
+      this.request<Payload>("GET", `/v2/members/${segment(id)}/boost`),
     setDelivery: async (format: string, enabled: boolean): Promise<Payload> =>
-      this.request<Payload>("PUT", `/v1/commerce/delivery`, {
+      this.request<Payload>("PUT", `/v2/commerce/delivery`, {
         body: { format: format, enabled: enabled },
       }),
   };
