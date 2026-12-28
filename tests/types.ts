@@ -59,3 +59,16 @@ const unknownRule: AudienceRule = {
     equals: false,
   },
 };
+
+import type {
+  LikeInput,
+  MessageInput,
+  MemberResult,
+  MessagePage,
+  EventEnvelope,
+} from "pereval-dating";
+const localLike: LikeInput = { local_id: 0, network_id: "peer" };
+const localMessage: MessageInput = { local_id: "001", text: "hi" };
+const hidden: MemberResult = { network_id: "new", resume_required: true };
+const paths = (page: MessagePage) => page.match?.with.photo_paths;
+const eventOwner = (event: EventEnvelope) => event.local_id;
