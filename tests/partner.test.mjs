@@ -93,3 +93,47 @@ test("query variants preserve cursors, flags and action references", async () =>
     ["/v2/dislikes?partial=true", null],
   ]);
 });
+
+test("guarded deletion receipts and structured errors", async () => {
+  const c = new Client("demo", {
+    transport: async (req) => {
+      if (req.method === "PUT")
+        return Response.json(
+          {
+            error: "member_deleted",
+            deletion_id: "del",
+            subject: "sender",
+            field: "birth_date",
+            reason: "required",
+          },
+          { status: 409 },
+        );
+      return new Response(null, {
+        status: 204,
+        headers: req.url.includes("network_id")
+          ? { "X-Deletion-Ignored": "true" }
+          : { "X-Deletion-ID": "del" },
+      });
+    },
+  });
+  assert.deepEqual(
+    await c.members.removeWithOptions("001", {
+      reason: "account_deleted",
+      network_id: "n",
+    }),
+    { ignored: true },
+  );
+  assert.deepEqual(await c.members.remove("001", "account_deleted"), {
+    deletion_id: "del",
+  });
+  await assert.rejects(
+    c.members.upsert("001", {}),
+    (e) =>
+      e instanceof ApiError &&
+      e.code === "member_deleted" &&
+      e.deletion_id === "del" &&
+      e.reason === "required" &&
+      e.subject === "sender" &&
+      e.field === "birth_date",
+  );
+});

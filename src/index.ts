@@ -32,6 +32,10 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     public readonly detail: string,
+    public readonly field?: string,
+    public readonly reason?: string,
+    public readonly subject?: string,
+    public readonly deletion_id?: string,
   ) {
     super("Pereval HTTP " + status);
   }
@@ -99,6 +103,10 @@ export type MemberPatch = Partial<
   verification?: MemberInput["verification"] | null;
 };
 export type Profile = {
+  photo_paths?: string[];
+  avatar_path?: string;
+  verified_photo_indexes?: number[];
+  liked_you?: boolean;
   network_id: string;
   partner: { id?: string; name?: string };
   display_name: string;
@@ -154,13 +162,18 @@ export type Integration = {
   integration_protocol_version: string | null;
   capabilities: Record<string, boolean>;
 };
-export type AttachmentInput = {
-  from: string;
+type Sender =
+  | { local_id: string | number; from?: never }
+  | { from: string; local_id?: never };
+export type AttachmentInput = Sender & {
   client_message_id: string;
   reply_to?: string;
 };
 
 export type Message = {
+  message_id?: string;
+  match_id?: string;
+  outgoing?: boolean;
   has_photo?: boolean;
   voice_duration_ms?: number;
   video_duration_ms?: number;
@@ -215,25 +228,28 @@ export type PhotoCheck = {
   created_at: string;
 };
 export type EventEnvelope = {
+  local_id?: string;
   id: string;
   type: string;
   created_at: string;
   data: Payload;
 };
-export type LikeInput = {
-  from: string;
-  to: string;
+export type LikeInput = (
+  | { local_id: string | number; network_id: string; from?: never; to?: never }
+  | { from: string; to: string; local_id?: never; network_id?: never }
+) & {
   super?: boolean;
   message?: string;
 };
-export type MessageInput = {
+export type MessageInput = Sender & {
   reply_to?: string;
-  from: string;
   text: string;
   client_message_id?: string;
 };
 export type LanguageList = { translated: Array<string> };
+export type DeletionResult = { deletion_id?: string; ignored?: boolean };
 export type MemberResult = {
+  resume_required?: boolean;
   ignored?: boolean;
   network_id: string;
   photo_verified?: boolean;
@@ -243,21 +259,41 @@ export type BatchResult = {
   items: Array<{
     local_id?: string;
     external_id: string;
+    ignored?: boolean;
+    resume_required?: boolean;
     network_id?: string;
     photo_verified?: boolean;
     verification?: VerificationStatus;
-    error?: { code?: "invalid" | "location_change_limited"; message?: string };
+    error?: {
+      code?:
+        | "invalid"
+        | "location_change_limited"
+        | "member_deleted"
+        | "stale_registration"
+        | "platform_paused";
+      message?: string;
+      field?: string;
+      reason?: string;
+      deletion_id?: string;
+    };
   }>;
 };
 export type ActivityResult = { updated?: number };
 export type LikeResult = { matched: boolean; match_id?: string };
-export type LikePage = { items: Array<{ from: Profile; liked_at: string }> };
+export type LikePage = {
+  total?: number;
+  next_cursor?: string;
+  items: Array<{ from: Profile; liked_at: string; super?: boolean }>;
+};
 export type MatchPage = {
+  next_cursor?: string;
   items: Array<{
     match_id: string;
     created_at: string;
     with: Profile;
     frozen?: boolean;
+    unread_count?: number;
+    last_message?: Message | null;
     freeze_reason?: "account_deleting" | "suspended" | "partner_suspended";
   }>;
 };
@@ -621,6 +657,7 @@ export type FeedPage = {
 export type EventPage = {
   items: Array<{
     seq: number;
+    local_id?: string;
     id: string;
     type: string;
     created_at: string;
@@ -628,7 +665,12 @@ export type EventPage = {
   }>;
   next_after: number;
 };
-export type MessagePage = { items: Array<Message> };
+export type MessagePage = {
+  items: Array<Message>;
+  next_cursor?: string;
+  match?: MatchPage["items"][number] | null;
+  capabilities?: MatchCapabilities;
+};
 
 const max = 21 * 1024 * 1024;
 function segment(value: string): string {
@@ -789,6 +831,10 @@ export class Client {
           status,
           typeof error.error === "string" ? error.error : "",
           typeof error.message === "string" ? error.message : "",
+          typeof error.field === "string" ? error.field : undefined,
+          typeof error.reason === "string" ? error.reason : undefined,
+          typeof error.subject === "string" ? error.subject : undefined,
+          typeof error.deletion_id === "string" ? error.deletion_id : undefined,
         );
       }
       if (options.media) {
@@ -825,7 +871,15 @@ export class Client {
           throw new Error("Invalid photo response");
         return { bytes, contentType } as T;
       }
-      if (status === 204 && path !== "/mcp") return {} as T;
+      if (status === 204 && path !== "/mcp") {
+        if (method === "DELETE" && /^\/v2\/members\/[^/]+$/.test(path)) {
+          if (res.headers.get("X-Deletion-Ignored") === "true")
+            return { ignored: true } as T;
+          const deletion_id = res.headers.get("X-Deletion-ID");
+          if (deletion_id) return { deletion_id } as T;
+        }
+        return {} as T;
+      }
       const value: unknown = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
       );
@@ -1002,10 +1056,14 @@ export class Client {
     removeWithOptions: async (
       localId: string,
       filters: Query,
-    ): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v2/members/${segment(localId)}`, {
-        query: filters,
-      }),
+    ): Promise<DeletionResult> =>
+      this.request<DeletionResult>(
+        "DELETE",
+        `/v2/members/${segment(localId)}`,
+        {
+          query: filters,
+        },
+      ),
 
     /** Reconcile your own profiles in this environment. */
     summaries: async (filters?: MemberFilters): Promise<MemberSummaries> =>
@@ -1058,8 +1116,8 @@ export class Client {
       this.request<Payload>("POST", `/v2/members/${segment(id)}/restore`),
     reinstate: async (id: string): Promise<Payload> =>
       this.request<Payload>("POST", `/v2/members/${segment(id)}/reinstate`),
-    remove: async (id: string, reason: string): Promise<Payload> =>
-      this.request<Payload>("DELETE", `/v2/members/${segment(id)}`, {
+    remove: async (id: string, reason: string): Promise<DeletionResult> =>
+      this.request<DeletionResult>("DELETE", `/v2/members/${segment(id)}`, {
         query: { reason: reason },
       }),
   };
