@@ -62,6 +62,9 @@ export type MemberInput = ({ birth_date: string } | { birth_year: number }) & {
   share_read_receipts?: boolean;
   updated_at?: string;
   gender: "male" | "female";
+  preferred_genders?: ("male" | "female")[];
+  recreate?: boolean;
+  deletion_id?: string;
   age_min?: number;
   age_max?: number;
   languages: Array<string>;
@@ -86,7 +89,10 @@ export type Video = { url: string; poster: string };
 export type VerificationStatus =
   "accepted" | "none" | "no_photos" | "partner_not_approved" | "photos_changed";
 export type MemberPatch = Partial<
-  Omit<MemberInput, "consent" | "verification" | "height_cm">
+  Omit<
+    MemberInput,
+    "consent" | "verification" | "height_cm" | "recreate" | "deletion_id"
+  >
 > & {
   consent?: Partial<MemberInput["consent"]>;
   height_cm?: number | null;
@@ -203,6 +209,7 @@ export type PhotoCheck = {
   photos: Array<{
     id: string;
     url: string;
+    comparisons_remaining?: number;
     verdict?: "match" | "no_match" | "unsure" | "no_face";
   }>;
   created_at: string;
@@ -227,6 +234,7 @@ export type MessageInput = {
 };
 export type LanguageList = { translated: Array<string> };
 export type MemberResult = {
+  ignored?: boolean;
   network_id: string;
   photo_verified?: boolean;
   verification?: VerificationStatus;
@@ -253,7 +261,343 @@ export type MatchPage = {
     freeze_reason?: "account_deleting" | "suspended" | "partner_suspended";
   }>;
 };
+export type AttributeUses = ("display" | "search" | "audience")[];
+export type AttributeValue = string | string[] | number | boolean;
+export type AttributeLabel = Record<string, string>;
+export type ReactionOperation = {
+  operation_id: string;
+  local_id: string;
+  network_id: string;
+  decision: "like" | "pass";
+};
+export type ExchangeWrite = {
+  revision: number;
+  mode: "all" | "selected";
+  partner_ids: Array<string>;
+  confirm_close?: boolean;
+};
+export type MemberStatus = {
+  network_id: string;
+  network: boolean;
+  moderation: "pending" | "ok" | "rejected";
+  reason?: string;
+  rechecking?: boolean;
+  visible: boolean;
+  reasons: Array<string>;
+  photos: PhotoCounts;
+  unavailable_media?: Array<UnavailableMedium>;
+  retry_at?: string;
+  excluded_materials?: Array<ExcludedMaterial>;
+  rejected_media: Array<RejectedMedium>;
+};
+export type MemberCounters = {
+  incoming_likes: number;
+  unread_messages?: number;
+  unread_chats?: number;
+};
+export type MemberSummaries = {
+  next_cursor?: string;
+  sync_at?: string;
+  items: Array<MemberSummary>;
+};
+export type AttributeFeedPage = {
+  items: Array<AttributeProfile>;
+  remaining_today: number;
+  next_cursor?: string;
+  refresh_cursor?: string;
+  restarted?: boolean;
+};
+export type ReactionReceipt = {
+  operation_id: string;
+  request_hash: string;
+  decision: "like" | "pass";
+  outcome: "confirmed" | "rejected";
+  matched: boolean;
+  match_id?: string;
+};
+export type ExchangeSettings = {
+  partner_id: string;
+  revision: number;
+  mode: "all" | "selected";
+  partner_ids: Array<string>;
+};
+export type AttributeDefinitions = {
+  definitions: Array<AttributeDefinition>;
+};
+export type MappingRef = {
+  field: string;
+  version: number;
+};
+export type MappingLocal = {
+  field: string;
+  version: number;
+  option?: string;
+};
+export type MappingSource = {
+  partner_id: string;
+  field: string;
+  version: number;
+};
+export type MappingBinding = {
+  field: string;
+  version: number;
+  definition: string;
+  values?: Record<string, "true" | "false">;
+};
+export type MappingCatalogs = {
+  partner_id: string;
+  fields: CatalogField[];
+  partners: Array<CatalogPartner>;
+  source?: SourceCatalog;
+};
+export type MappingConfig = {
+  revision: number;
+  published: Array<MappingRef>;
+  bindings: Array<MappingBinding>;
+  rules: Array<MappingRule>;
+};
+export type MappingSettings = {
+  config: MappingConfig;
+  warnings: Array<MappingWarning>;
+};
+export type MappingPreview = {
+  local: MappingLocal;
+  source: MappingSource;
+  value: AttributeValue | null;
+  min?: number;
+  max?: number;
+  draft?: MappingConfig;
+};
+export type MappingResult = {
+  result: "match" | "no_match" | "unknown";
+  reason: "direct" | "shared" | "missing" | "unmapped" | "units";
+  converted_value?: number;
+};
+export type AudienceRule = {
+  mode: "strict" | "invite" | "view_only";
+  until: "match" | "conversation" | "continuous";
+} & (
+  | {
+      verified_photo: true;
+      countries?: never;
+      genders?: never;
+      owner_first?: never;
+      condition?: never;
+    }
+  | {
+      countries: Array<string>;
+      verified_photo?: never;
+      genders?: never;
+      owner_first?: never;
+      condition?: never;
+    }
+  | {
+      genders: Array<"male" | "female">;
+      verified_photo?: never;
+      countries?: never;
+      owner_first?: never;
+      condition?: never;
+    }
+  | {
+      owner_first: true;
+      verified_photo?: never;
+      countries?: never;
+      genders?: never;
+      condition?: never;
+    }
+  | {
+      condition: AttributeCondition & { unknown: "exclude" };
+      verified_photo?: never;
+      countries?: never;
+      genders?: never;
+      owner_first?: never;
+    }
+);
+export type AudienceWrite = {
+  network_id?: string;
+  revision: number;
+  confirm: true;
+  pause_supported?: boolean;
+  mapping_token?: string;
+  rules: Array<AudienceRule>;
+};
+export type Audience = {
+  network_id?: string;
+  revision: number;
+  rules: Array<AudienceRule>;
+  pause_supported: boolean;
+  mapping_token: string;
+  needs_review: boolean;
+};
+export type AttributeCondition = {
+  field: string;
+  version: number;
+  unknown: "exclude" | "include";
+} & (
+  | { any_of: Array<string>; all_of?: never; equals?: never; range?: never }
+  | { all_of: Array<string>; any_of?: never; equals?: never; range?: never }
+  | { equals: boolean; any_of?: never; all_of?: never; range?: never }
+  | { range: AttributeRange; any_of?: never; all_of?: never; equals?: never }
+);
+export type AttributeCatalog = {
+  revision: number;
+  fields: Array<AttributeField>;
+};
+export type AttributeAnswers = {
+  network_id: string;
+  revision: number;
+  answers: Array<AttributeAnswer>;
+};
+export type AttributeFeedRequest = {
+  locale?: string;
+  cursor?: string;
+  limit?: number;
+  scope?: "nearby" | "world";
+  radius_km?: number;
+  lat?: number;
+  lon?: number;
+  city?: string;
+  country?: string;
+  age_min?: number;
+  age_max?: number;
+  gender?: "male" | "female";
+  language?: string;
+  verified_only?: boolean;
+  background?: boolean;
+  include_view_only?: boolean;
+  conditions?: Array<AttributeCondition>;
+};
+export type ExcludedMaterial = {
+  type: "bio" | "photo" | "video" | "poster";
+  position?: number;
+  reason: string;
+};
+export type AttributeProfile = Profile & {
+  can_like?: boolean;
+  attributes: Array<DisplayAttribute>;
+};
+export type MatchDetails = {
+  match_id: string;
+  created_at: string;
+  with: Profile;
+  frozen: boolean;
+  freeze_reason?: "account_deleting" | "suspended" | "partner_suspended";
+  unread_count?: number;
+  last_message?: Message | null;
+};
+export type IncomingLikeResult =
+  { from: Profile; liked_at: string; super: boolean } | { match_id: string };
+export type MemberFilters = {
+  limit?: number;
+  network?: boolean;
+  since?: string;
+  cursor?: string;
+};
+export type CatalogField = {
+  key: string;
+  version: number;
+  type: "single" | "multi" | "boolean" | "number" | "text";
+  label: AttributeLabel;
+  allowed_uses?: AttributeUses;
+  unit?: string;
+  min?: number;
+  max?: number;
+  options?: Array<AttributeOption>;
+};
+export type PhotoCounts = {
+  approved: number;
+  pending: number;
+  rejected: number;
+};
+export type UnavailableMedium = {
+  type: "photo" | "video" | "poster";
+  position: number;
+};
+export type RejectedMedium = {
+  type: "photo" | "video" | "poster";
+  position: number;
+  url: string;
+  reason: string;
+};
+export type AttributeDefinition = {
+  key: string;
+  type: "boolean" | "number";
+  label: AttributeLabel;
+  unit?: string;
+};
+export type CatalogPartner = {
+  partner_id: string;
+  name: string;
+};
+export type SourceCatalog = {
+  partner_id: string;
+  name: string;
+  fields: CatalogField[];
+  bindings: Array<MappingBinding>;
+};
+export type MappingRule = {
+  local: MappingLocal;
+  source: MappingSource;
+  accept?: Array<string>;
+  reject?: Array<string>;
+  min?: number;
+  max?: number;
+};
+export type MappingWarning = {
+  section: "published" | "bindings" | "rules";
+  index: number;
+};
+export type AttributeField = {
+  key: string;
+  version: number;
+  type: "single" | "multi" | "number" | "boolean" | "text";
+  label: AttributeLabel;
+  allowed_uses: AttributeUses;
+  unit?: string;
+  min?: number;
+  max?: number;
+  options?: Array<AttributeOption>;
+};
+export type AttributeAnswer = {
+  field: string;
+  version: number;
+  uses: AttributeUses;
+  value: AttributeValue;
+};
+export type DisplayAttribute = {
+  field: string;
+  version: number;
+  type: string;
+  locale: string;
+  label: string;
+  display: Array<string>;
+};
+export type AttributeRange = {
+  min?: number;
+  max?: number;
+};
+export type AttributeOption = {
+  key: string;
+  label: AttributeLabel;
+};
+export type MemberSummary =
+  | {
+      local_id: string;
+      network_id: string;
+      updated_at: string;
+      network: boolean;
+      visible: boolean;
+    }
+  | { local_id: string; deleted: true; deleted_at: string };
+
 export type Capabilities = {
+  gender_preferences?: boolean;
+  partner_exchange?: boolean;
+  profile_attributes?: boolean;
+  attribute_mappings?: boolean;
+  attribute_search?: boolean;
+  attribute_audience?: boolean;
+
   chat_photos: boolean;
   chat_voice: boolean;
   chat_video_notes: boolean;
@@ -268,6 +612,8 @@ export type Capabilities = {
   profile_moderation: boolean;
 };
 export type FeedPage = {
+  refresh_cursor?: string;
+  restarted?: boolean;
   items: Array<Profile>;
   remaining_today: number;
   next_cursor?: string;
@@ -532,7 +878,151 @@ export class Client {
     list: async (): Promise<LanguageList> =>
       this.request<LanguageList>("GET", `/v2/languages`),
   };
+  readonly attributes = {
+    /** List voluntary versioned definitions for manual bindings. */
+    definitions: async (): Promise<AttributeDefinitions> =>
+      this.request<AttributeDefinitions>(
+        "GET",
+        `/v2/integration/attribute-definitions`,
+      ),
+    /** List partners with published fields or fetch a selected catalog. */
+    catalogs: async (partnerId?: string): Promise<MappingCatalogs> =>
+      this.request<MappingCatalogs>(
+        "GET",
+        `/v2/integration/attribute-catalogs`,
+        { query: { partner_id: partnerId } },
+      ),
+    /** Read the authenticated platform's profile fields. */
+    getCatalog: async (): Promise<AttributeCatalog> =>
+      this.request<AttributeCatalog>("GET", `/v2/integration/attributes`),
+    /** Replace the authenticated platform's profile fields. */
+    setCatalog: async (input: AttributeCatalog): Promise<AttributeCatalog> =>
+      this.request<AttributeCatalog>("PUT", `/v2/integration/attributes`, {
+        body: input,
+      }),
+    /** Read your mapping settings and warnings. */
+    getMappings: async (): Promise<MappingSettings> =>
+      this.request<MappingSettings>(
+        "GET",
+        `/v2/integration/attribute-mappings`,
+      ),
+    /** Replace published fields, common bindings and private rules. */
+    setMappings: async (input: MappingConfig): Promise<MappingSettings> =>
+      this.request<MappingSettings>(
+        "PUT",
+        `/v2/integration/attribute-mappings`,
+        { body: input },
+      ),
+    /** Test one condition against an invented answer. */
+    preview: async (input: MappingPreview): Promise<MappingResult> =>
+      this.request<MappingResult>(
+        "POST",
+        `/v2/integration/attribute-mappings/preview`,
+        { body: input },
+      ),
+    /** Read your own member's approved display answers and revision. */
+    getAnswers: async (localId: string | number): Promise<AttributeAnswers> =>
+      this.request<AttributeAnswers>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/attributes`,
+      ),
+    /** Replace only your own member's optional answers. */
+    setAnswers: async (
+      localId: string | number,
+      input: AttributeAnswers,
+    ): Promise<AttributeAnswers> =>
+      this.request<AttributeAnswers>(
+        "PUT",
+        `/v2/members/${segment(String(localId))}/attributes`,
+        { body: input },
+      ),
+    /** Request a feed with localized profile fields and optional search conditions. */
+    feed: async (
+      localId: string | number,
+      input: AttributeFeedRequest,
+      requestRef?: string,
+    ): Promise<AttributeFeedPage> =>
+      this.request<AttributeFeedPage>(
+        "POST",
+        `/v2/members/${segment(String(localId))}/attribute-feed`,
+        { body: input, headers: { "X-Feed-Request-Ref": requestRef } },
+      ),
+  };
+  readonly audience = {
+    /** Read your platform's mandatory audience rules. */
+    getPartner: async (): Promise<Audience> =>
+      this.request<Audience>("GET", `/v2/integration/audience`),
+    /** Replace your platform's mandatory audience rules. */
+    setPartner: async (input: AudienceWrite): Promise<Audience> =>
+      this.request<Audience>("PUT", `/v2/integration/audience`, {
+        body: input,
+      }),
+    /** Read one of your members' additional audience rules. */
+    getMember: async (localId: string | number): Promise<Audience> =>
+      this.request<Audience>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/audience`,
+      ),
+    /** Replace one member's additional audience rules. */
+    setMember: async (
+      localId: string | number,
+      input: AudienceWrite,
+    ): Promise<Audience> =>
+      this.request<Audience>(
+        "PUT",
+        `/v2/members/${segment(String(localId))}/audience`,
+        { body: input },
+      ),
+  };
+  readonly exchange = {
+    /** Read your platform's exchange settings. */
+    get: async (): Promise<ExchangeSettings> =>
+      this.request<ExchangeSettings>("GET", `/v2/integration/exchange`),
+    /** Replace the list of platforms allowed to exchange profiles with yours. */
+    set: async (input: ExchangeWrite): Promise<ExchangeSettings> =>
+      this.request<ExchangeSettings>("PUT", `/v2/integration/exchange`, {
+        body: input,
+      }),
+  };
+  readonly reactions = {
+    /** Record a single like or pass with a durable receipt. */
+    submit: async (input: ReactionOperation): Promise<ReactionReceipt> =>
+      this.request<ReactionReceipt>("POST", `/v2/reaction-operations`, {
+        body: input,
+      }),
+    /** Look up a committed reaction without submitting it again. */
+    receipt: async (id: string): Promise<ReactionReceipt> =>
+      this.request<ReactionReceipt>(
+        "GET",
+        `/v2/reaction-operations/${segment(String(id))}`,
+      ),
+  };
   readonly members = {
+    /** Supports network_id, requested_at and reason. */
+    removeWithOptions: async (
+      localId: string,
+      filters: Query,
+    ): Promise<Payload> =>
+      this.request<Payload>("DELETE", `/v2/members/${segment(localId)}`, {
+        query: filters,
+      }),
+
+    /** Reconcile your own profiles in this environment. */
+    summaries: async (filters?: MemberFilters): Promise<MemberSummaries> =>
+      this.request<MemberSummaries>("GET", `/v2/members`, { query: filters }),
+    /** Check the current moderation decision for your own member. */
+    status: async (localId: string | number): Promise<MemberStatus> =>
+      this.request<MemberStatus>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/status`,
+      ),
+    /** Counts for the home screen without downloading profiles or conversations. */
+    counters: async (localId: string | number): Promise<MemberCounters> =>
+      this.request<MemberCounters>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/counters`,
+      ),
+
     patch: async (localId: string | number, changes: MemberPatch) =>
       this.request<MemberResult>(
         "PATCH",
@@ -585,6 +1075,51 @@ export class Client {
       }),
   };
   readonly likes = {
+    /** Request per-item results for a batch of passes. */
+    dislikePartial: async (items: Payload[]): Promise<Payload> =>
+      this.request<Payload>("POST", `/v2/dislikes`, {
+        query: { partial: true },
+        body: { items },
+      }),
+
+    /** Supports local_id and include=profile. */
+    undoDislikeWithOptions: async (
+      networkId: string,
+      filters: Query,
+      actionRef?: string,
+    ): Promise<Payload> =>
+      this.request<Payload>("DELETE", `/v2/dislikes/${segment(networkId)}`, {
+        query: filters,
+        headers: { "X-Action-Ref": actionRef },
+      }),
+
+    /** Supports local_id and include=profile. */
+    withdrawWithOptions: async (
+      networkId: string,
+      filters: Query,
+      actionRef?: string,
+    ): Promise<Payload> =>
+      this.request<Payload>("DELETE", `/v2/likes/${segment(networkId)}`, {
+        query: filters,
+        headers: { "X-Action-Ref": actionRef },
+      }),
+
+    /** Supports direction, count_only, limit and cursor. */
+    page: async (localId: string, filters: Query): Promise<Payload> =>
+      this.request<Payload>("GET", `/v2/members/${segment(localId)}/likes`, {
+        query: filters,
+      }),
+
+    /** Open a like notification or find the resulting match. */
+    incoming: async (
+      localId: string | number,
+      networkId: string,
+    ): Promise<IncomingLikeResult> =>
+      this.request<IncomingLikeResult>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/likes/${segment(String(networkId))}`,
+      ),
+
     create: async (like: LikeInput, actionRef?: string): Promise<LikeResult> =>
       this.request<LikeResult>("POST", `/v2/likes`, {
         body: like,
@@ -637,6 +1172,23 @@ export class Client {
       }),
   };
   readonly matches = {
+    /** Supports include=last_message, limit and cursor. */
+    page: async (localId: string, filters: Query): Promise<Payload> =>
+      this.request<Payload>("GET", `/v2/members/${segment(localId)}/matches`, {
+        query: filters,
+      }),
+
+    /** Get one open match for a participant. */
+    get: async (
+      matchId: string,
+      localId: string | number,
+    ): Promise<MatchDetails> =>
+      this.request<MatchDetails>(
+        "GET",
+        `/v2/matches/${segment(String(matchId))}`,
+        { query: { local_id: localId } },
+      ),
+
     capabilities: (match: string, viewer: string) =>
       this.request<MatchCapabilities>(
         "GET",
@@ -661,6 +1213,12 @@ export class Client {
       }),
   };
   readonly messages = {
+    /** Supports local_id, include, before, after and limit. */
+    page: async (matchId: string, filters: Query): Promise<Payload> =>
+      this.request<Payload>("GET", `/v2/matches/${segment(matchId)}/messages`, {
+        query: filters,
+      }),
+
     remove: async (
       matchId: string,
       messageId: string,
@@ -845,6 +1403,13 @@ export class Client {
       }),
   };
   readonly photos = {
+    /** Request manual review at the user’s request. */
+    dispute: async (id: string): Promise<PhotoCheck> =>
+      this.request<PhotoCheck>(
+        "POST",
+        `/v2/photo-checks/${segment(String(id))}/dispute`,
+      ),
+
     createCheck: async (
       ref: string,
       lang: string,
@@ -856,10 +1421,16 @@ export class Client {
       }),
     getCheck: async (id: string): Promise<PhotoCheck> =>
       this.request<PhotoCheck>("GET", `/v2/photo-checks/${segment(id)}`),
-    browse: async (viewer: string, peer: string, key: string): Promise<Photo> =>
+    browse: async (
+      viewer: string,
+      peer: string,
+      key: string,
+      size?: "small" | "medium" | "large",
+    ): Promise<Photo> =>
       this.request<Photo>(
         "GET",
         `/v2/members/${segment(viewer)}/photos/${segment(peer)}/${segment(key)}`,
+        { query: { size } },
       ),
   };
   readonly commerce = {

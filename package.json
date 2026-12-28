@@ -1,6 +1,6 @@
 {
   "name": "pereval-dating",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "Server-side JavaScript and TypeScript SDK for the Pereval partner API",
   "license": "MIT",
   "type": "module",

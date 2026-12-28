@@ -28,3 +28,34 @@ const membershipPatch: import("pereval-dating").MemberPatch = {
   height_cm: null,
   share_read_receipts: false,
 };
+
+import type { AttributeCondition, AudienceRule } from "pereval-dating";
+const memberCondition = {
+  field: "age",
+  version: 1,
+  unknown: "exclude",
+  range: { min: 0 },
+} satisfies AttributeCondition;
+const rule: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  condition: memberCondition,
+};
+// @ts-expect-error exactly one test per rule
+const invalidRule: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  countries: ["IT"],
+  verified_photo: true,
+};
+const unknownRule: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  condition: {
+    field: "is_pet_owner",
+    version: 1,
+    // @ts-expect-error search may admit unknown values, audience restrictions cannot
+    unknown: "include",
+    equals: false,
+  },
+};
