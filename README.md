@@ -7,11 +7,17 @@
 
 Server-side client for the Pereval partner API 2.3.0. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
 
-This checkout covers all **88 HTTP operations** in the [API 2.3.0 specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Use the source checkout for sandbox testing until the release is published. Pin a reviewed commit or lockfile for reproducible builds.
+Version 2.3.0 covers all **88 HTTP operations** in the [API specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Check capabilities with your sandbox key before enabling optional features.
 
 ## Installation
 
-Run `npm ci && npm test && npm pack` in this checkout. Install the resulting `.tgz` with `npm install /path/to/archive.tgz` in your Node.js 20+ application. Includes ESM, CommonJS and TypeScript declarations.
+Use Node.js 20 or newer. The package includes ESM and CommonJS entry points and TypeScript declarations.
+
+```sh
+npm install --save-exact pereval-dating@2.3.0
+```
+
+To build from source, check out `v2.3.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.3.0.tgz`.
 
 Set `PEREVAL_API_KEY` to your sandbox key. The [quickstart](examples/quickstart.ts) checks the mode without writing data.
 
