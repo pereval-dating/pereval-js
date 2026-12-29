@@ -102,7 +102,30 @@ export type MemberPatch = Partial<
   height_cm?: number | null;
   verification?: MemberInput["verification"] | null;
 };
+export type NoteVisibility =
+  "before_match" | "after_match" | "unsupported" | "unknown";
+export type ReactionSetting = { enabled?: boolean; send_enabled?: boolean };
+export type ActionSettings = {
+  likes?: ReactionSetting;
+  superlikes?: ReactionSetting & { message_visibility?: NoteVisibility };
+};
+export type MemberActions = {
+  network_id: string;
+  revision: number;
+  actions: ActionSettings;
+};
+export type PairActions = {
+  like: { enabled: boolean };
+  superlike: { enabled: boolean; message_visibility: NoteVisibility };
+};
+export type SuperlikeResolution =
+  { status: "cancelled" } | ({ status: "applied" } & LikeResult);
+export type FeedFilters = Record<string, Query[string] | readonly string[]> & {
+  countries?: string | readonly string[] | null;
+};
+
 export type Profile = {
+  actions?: PairActions;
   photo_paths?: string[];
   avatar_path?: string;
   verified_photo_indexes?: number[];
@@ -143,7 +166,7 @@ export type MatchCapabilities = {
   can_send_voice: boolean;
   can_send_video_note: boolean;
 };
-export type IntegrationUpdate = {
+export type IntegrationUpdate = ActionSettings & {
   integration_protocol_version?: string | null;
   capabilities?: Partial<
     Record<
@@ -158,7 +181,7 @@ export type IntegrationUpdate = {
     >
   >;
 };
-export type Integration = {
+export type Integration = ActionSettings & {
   integration_protocol_version: string | null;
   capabilities: Record<string, boolean>;
 };
@@ -240,6 +263,7 @@ export type LikeInput = (
 ) & {
   super?: boolean;
   message?: string;
+  require_message_visibility?: "before_match" | "after_match";
 };
 export type MessageInput = Sender & {
   reply_to?: string;
@@ -414,6 +438,8 @@ export type AudienceRule = {
   until: "match" | "conversation" | "continuous";
 } & (
   | {
+      member_countries?: never;
+      same_country?: never;
       verified_photo: true;
       countries?: never;
       genders?: never;
@@ -421,6 +447,8 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      member_countries?: never;
+      same_country?: never;
       countries: Array<string>;
       verified_photo?: never;
       genders?: never;
@@ -428,6 +456,8 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      member_countries?: never;
+      same_country?: never;
       genders: Array<"male" | "female">;
       verified_photo?: never;
       countries?: never;
@@ -435,6 +465,8 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      member_countries?: never;
+      same_country?: never;
       owner_first: true;
       verified_photo?: never;
       countries?: never;
@@ -442,11 +474,31 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      member_countries?: never;
+      same_country?: never;
       condition: AttributeCondition & { unknown: "exclude" };
       verified_photo?: never;
       countries?: never;
       genders?: never;
       owner_first?: never;
+    }
+  | {
+      member_countries: string[];
+      same_country?: never;
+      verified_photo?: never;
+      countries?: never;
+      genders?: never;
+      owner_first?: never;
+      condition?: never;
+    }
+  | {
+      same_country: boolean;
+      member_countries?: never;
+      verified_photo?: never;
+      countries?: never;
+      genders?: never;
+      owner_first?: never;
+      condition?: never;
     }
 );
 export type AudienceWrite = {
@@ -485,6 +537,7 @@ export type AttributeAnswers = {
   answers: Array<AttributeAnswer>;
 };
 export type AttributeFeedRequest = {
+  countries?: string[];
   locale?: string;
   cursor?: string;
   limit?: number;
@@ -627,6 +680,10 @@ export type MemberSummary =
   | { local_id: string; deleted: true; deleted_at: string };
 
 export type Capabilities = {
+  world_countries?: boolean;
+  audience_geography?: boolean;
+  pair_actions?: boolean;
+  commerce_superlikes?: boolean;
   gender_preferences?: boolean;
   partner_exchange?: boolean;
   profile_attributes?: boolean;
@@ -746,6 +803,57 @@ export class Webhooks {
     return e as EventEnvelope;
   }
 }
+function withoutIntent<T extends object>(input: T): T {
+  if (!("intent" in input)) return input;
+  if (input.intent != null && input.intent !== "")
+    throw new TypeError(
+      "Feed intent was removed. Use conditions in attributes.feed (attribute-feed).",
+    );
+  const copy = { ...input };
+  Reflect.deleteProperty(copy, "intent");
+  return copy;
+}
+
+function feedQuery(filters: FeedFilters = {}): Query {
+  const query: Query = {};
+  for (const [key, value] of Object.entries(withoutIntent(filters))) {
+    if (typeof value === "object" && value !== null) {
+      if (
+        key !== "countries" ||
+        !Array.isArray(value) ||
+        !value.length ||
+        value.some((code) => typeof code !== "string" || code.includes(","))
+      )
+        throw new TypeError("Expected a non-empty list of country codes");
+      query[key] = value.join(",");
+    } else query[key] = value;
+  }
+  return query;
+}
+
+const superlikesPath = "/v2/commerce/superlikes";
+function validateSuperlikeReceipt(value: Payload, resolve: boolean): void {
+  if (
+    resolve &&
+    value.status === "cancelled" &&
+    !("matched" in value) &&
+    !("match_id" in value)
+  )
+    return;
+  const match = value.match_id;
+  if (
+    (resolve ? value.status !== "applied" : "status" in value) ||
+    typeof value.matched !== "boolean" ||
+    (value.matched
+      ? typeof match !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(match) ||
+        match === "00000000-0000-0000-0000-000000000000"
+      : "match_id" in value)
+  ) {
+    throw new Error("Invalid superlike receipt");
+  }
+}
+
 export class Client {
   #key: string;
   #origin: string;
@@ -801,7 +909,19 @@ export class Client {
     const probe = path === "/healthz" || path === "/readyz";
     if (!probe && path !== "/mcp/demo" && !path.startsWith("/v2/media/video/"))
       headers.set("Authorization", "Bearer " + this.#key);
-    if (path === "/v2/commerce/orders") {
+    const paid =
+      path === superlikesPath || path === superlikesPath + "/resolve";
+    if (paid) {
+      const ref = options.headers?.["X-Action-Ref"];
+      if (
+        typeof ref !== "string" ||
+        !ref ||
+        ref.trim() !== ref ||
+        Buffer.byteLength(ref) > 128
+      )
+        throw new TypeError("Invalid superlike action reference");
+    }
+    if (paid || path === "/v2/commerce/orders") {
       if (!this.#commerce.trim()) throw new Error("Missing commerce key");
       headers.set("X-Commerce-Key", this.#commerce);
     }
@@ -837,6 +957,8 @@ export class Client {
           typeof error.deletion_id === "string" ? error.deletion_id : undefined,
         );
       }
+      if (paid && status !== 200)
+        throw new Error("Invalid superlike receipt status");
       if (options.media) {
         const mime = res.headers.get("content-type")?.split(";", 1)[0].trim();
         if (
@@ -884,6 +1006,7 @@ export class Client {
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
       );
       if (!object(value)) throw new Error("Expected JSON object");
+      if (paid) validateSuperlikeReceipt(value, path !== superlikesPath);
       if (path === "/mcp" || path === "/mcp/demo") {
         if (object(value.error))
           throw new RpcError(
@@ -999,7 +1122,27 @@ export class Client {
       this.request<AttributeFeedPage>(
         "POST",
         `/v2/members/${segment(String(localId))}/attribute-feed`,
-        { body: input, headers: { "X-Feed-Request-Ref": requestRef } },
+        {
+          body: withoutIntent(input),
+          headers: { "X-Feed-Request-Ref": requestRef },
+        },
+      ),
+  };
+  readonly actions = {
+    getMember: async (localId: string | number): Promise<MemberActions> =>
+      this.request<MemberActions>(
+        "GET",
+        `/v2/members/${segment(String(localId))}/actions`,
+      ),
+    /** Replace the member's settings. Preserve network_id and revision from getMember. */
+    setMember: async (
+      localId: string | number,
+      input: MemberActions,
+    ): Promise<MemberActions> =>
+      this.request<MemberActions>(
+        "PUT",
+        `/v2/members/${segment(String(localId))}/actions`,
+        { body: input },
       ),
   };
   readonly audience = {
@@ -1124,11 +1267,11 @@ export class Client {
   readonly feed = {
     list: async (
       id: string,
-      filters?: Query,
+      filters?: FeedFilters,
       requestRef?: string,
     ): Promise<FeedPage> =>
       this.request<FeedPage>("GET", `/v2/members/${segment(id)}/feed`, {
-        query: filters,
+        query: feedQuery(filters),
         headers: { "X-Feed-Request-Ref": requestRef },
       }),
   };
@@ -1492,6 +1635,23 @@ export class Client {
       ),
   };
   readonly commerce = {
+    /** Server only. Reuse an actionRef only for the identical decision. */
+    sendSuperlike: async (
+      like: LikeInput & { super: true },
+      actionRef: string,
+    ): Promise<LikeResult> => {
+      if (like.super !== true) throw new TypeError("Expected super: true");
+      return this.request<LikeResult>("POST", superlikesPath, {
+        body: like,
+        headers: { "X-Action-Ref": actionRef },
+      });
+    },
+    /** Final. A missing receipt is permanently cancelled. Only cancelled permits a refund. */
+    resolveSuperlike: async (actionRef: string): Promise<SuperlikeResolution> =>
+      this.request<SuperlikeResolution>("POST", superlikesPath + "/resolve", {
+        body: {},
+        headers: { "X-Action-Ref": actionRef },
+      }),
     catalog: async (): Promise<Payload> =>
       this.request<Payload>("GET", `/v2/commerce/catalog`),
     balance: async (): Promise<Payload> =>

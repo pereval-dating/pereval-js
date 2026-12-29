@@ -23,8 +23,18 @@ test("all routes and authentication", async () => {
       );
       assert.equal(
         r.headers.get("x-commerce-key"),
-        path === "/v2/commerce/orders" ? "shop" : null,
+        [
+          "/v2/commerce/orders",
+          "/v2/commerce/superlikes",
+          "/v2/commerce/superlikes/resolve",
+        ].includes(path)
+          ? "shop"
+          : null,
       );
+      if (path === "/v2/commerce/superlikes")
+        return Response.json({ matched: false });
+      if (path === "/v2/commerce/superlikes/resolve")
+        return Response.json({ status: "cancelled" });
       if (probe) return new Response("ok");
       if (path.startsWith("/v2/media/video/")) {
         assert.equal(

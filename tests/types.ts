@@ -72,3 +72,31 @@ const localMessage: MessageInput = { local_id: "001", text: "hi" };
 const hidden: MemberResult = { network_id: "new", resume_required: true };
 const paths = (page: MessagePage) => page.match?.with.photo_paths;
 const eventOwner = (event: EventEnvelope) => event.local_id;
+
+const memberRule: AudienceRule = {
+  mode: "strict",
+  until: "continuous",
+  member_countries: ["DE"],
+};
+const abroad: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  same_country: false,
+};
+// @ts-expect-error Each rule evaluates exactly one criterion.
+const conflicting: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  countries: ["DE"],
+  same_country: true,
+};
+const paid = (client: Client) =>
+  client.commerce.sendSuperlike(
+    {
+      ...localLike,
+      super: true,
+      message: "hello",
+      require_message_visibility: "after_match",
+    },
+    "sl-1",
+  );
