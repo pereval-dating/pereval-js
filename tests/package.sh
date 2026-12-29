@@ -11,6 +11,7 @@ npm install --ignore-scripts --no-audit --no-fund "./$archive"
 echo 'import { Client } from "pereval-dating";
 const client = new Client("example");
 if (typeof client.attributes.feed !== "function" || typeof client.audience.setPartner !== "function" || typeof client.reactions.receipt !== "function" || typeof client.exchange.get !== "function") throw new Error("Missing API 2.3");
+if (typeof client.actions.getMember !== "function" || typeof client.actions.setMember !== "function" || typeof client.commerce.sendSuperlike !== "function" || typeof client.commerce.resolveSuperlike !== "function") throw new Error("Missing API 2.4");
 if (typeof client.feed.list !== "function") throw new Error("Missing feed API");' > smoke.mts
 cp smoke.mts smoke.cts
 "$tsc" --strict --module NodeNext --target ES2022 smoke.mts smoke.cts
