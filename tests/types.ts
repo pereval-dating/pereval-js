@@ -100,3 +100,49 @@ const paid = (client: Client) =>
     },
     "sl-1",
   );
+
+import type {
+  AudienceWrite,
+  MemberRejectedEvent,
+  CoverAdvice,
+  Profile,
+} from "pereval-dating";
+
+const proofRule: AudienceRule = {
+  mode: "strict",
+  until: "match",
+  photo_proof: "pereval_cover",
+};
+const confirmedRules: AudienceWrite = {
+  revision: 0,
+  confirm: true,
+  confirm_photo_proof: true,
+  rules: [
+    proofRule,
+    { mode: "strict", until: "match", photo_proof: "pereval" },
+  ],
+};
+// @ts-expect-error a photo proof and another condition require two distinct rules
+const invalidProof: AudienceRule = { ...proofRule, verified_photo: true };
+// @ts-expect-error a platform mark alone is not a Pereval proof
+const invalidSource: AudienceRule = { ...proofRule, photo_proof: "partner" };
+const rejectedReason: MemberRejectedEvent["data"]["reason"] = "cover_no_face";
+const advice: CoverAdvice = {
+  reason: rejectedReason,
+  position: 1,
+  url: "https://example.org/me.jpg",
+};
+const source = (p: Profile) => [
+  p.verification_source,
+  p.verified_photo_indexes,
+];
+
+function profileCards(c: Client) {
+  c.feed.list("me", {}, "ref", true);
+  c.attributes.feed("me", {}, undefined, false);
+  c.likes.list("me", 20, false);
+  c.likes.page("me", {}, true);
+  c.likes.incoming("me", "peer", false);
+  // @ts-expect-error a truthy string is not a playback declaration
+  c.feed.list("me", {}, undefined, "false");
+}
