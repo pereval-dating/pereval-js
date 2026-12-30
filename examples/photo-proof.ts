@@ -6,15 +6,20 @@ export async function ownerAdvice(
   id: string,
   submitted: readonly string[],
 ) {
-  const { cover_advice: hint } = await client.members.status(id);
+  const status = await client.members.status(id);
+  if (!status.visible || status.moderation !== "ok" || status.rechecking)
+    return;
+  const hint = status.cover_advice;
   if (hint && submitted[hint.position - 1] === hint.url) return hint.reason;
 }
 
 export function evidence(card: Profile) {
   return {
     marked: card.photo_verified,
-    source: card.verification_source ?? card.verified_by,
-    coverMatched: card.verified_photo_indexes?.includes(0) === true,
+    source: card.verification_source,
+    coverMatched:
+      card.photos.length > 0 &&
+      card.verified_photo_indexes?.includes(0) === true,
   };
 }
 
