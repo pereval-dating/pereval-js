@@ -1,23 +1,23 @@
 # Pereval SDK for Node.js
 
-[![Version](https://img.shields.io/npm/v/pereval-dating)](https://www.npmjs.com/package/pereval-dating)
+[![Version](https://img.shields.io/github/v/tag/pereval-dating/pereval-js)](https://github.com/pereval-dating/pereval-js/tags)
 [![Tests](https://github.com/pereval-dating/pereval-js/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/pereval-dating/pereval-js/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/pereval-dating/pereval-js/blob/main/LICENSE)
 [API documentation](https://pereval.dating/en/docs/) · [API reference](https://pereval.dating/en/docs/reference/)
 
-Server-side client for the Pereval partner API 2.4.0. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
+Server-side client for the Pereval partner API 2.5.0. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
 
-Version 2.4.0 covers all **92 HTTP operations** in the [API specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Check capabilities with your sandbox key before enabling optional features.
+Version 2.5.0 covers all **92 HTTP operations** in the [API specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Check capabilities with your sandbox key before enabling optional features.
 
 ## Installation
 
 Use Node.js 20 or newer. The package includes ESM and CommonJS entry points and TypeScript declarations.
 
 ```sh
-npm install --save-exact https://pereval.dating/sdk/pereval-dating-2.4.0.tgz
+npm install --save-exact https://pereval.dating/sdk/pereval-dating-2.5.0.tgz
 ```
 
-To build from source, check out `v2.4.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.4.0.tgz`.
+To build from source, check out `v2.5.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.5.0.tgz`.
 
 Set `PEREVAL_API_KEY` to your sandbox key. The [quickstart](examples/quickstart.ts) checks the mode without writing data.
 
@@ -73,7 +73,44 @@ Use two dedicated test partners with a small feed. Set `PARTNER_A` and `PARTNER_
 MIT license.
 
 
-## New in API 2.4.0
+## Photo checks and playback in API 2.5.0
+
+A profile mark and a selfie match on an individual photo can differ. `photo_verified` is the overall mark. `verification_source` identifies an accepted platform claim (`partner`) or a network check (`pereval`). If `verification_source` is absent, leave the source unknown. Older responses could set `verified_by` to `partner` even for a network check. `verified_photo_indexes` counts **visible photos from zero**. A partial check can match photo 0 even when the profile has no overall mark.
+
+The owner's status may include `cover_advice`. Show it only on a visible profile with moderation `ok` and no recheck in progress. Match its URL and **one-based position in submitted photos** first. Videos do not count in either numbering system. A missing or malformed suggestion says nothing about moderation. Keep using `visible` and `moderation` for their respective decisions. A separate `member.rejected` webhook can carry `cover_no_face`, `cover_multiple_faces`, `cover_too_small` or `cover_invalid`. Check current status before acting on an older event. A photos-only PATCH preserves existing videos. A full PUT must include them to keep them.
+
+For audience rules, check both `attribute_audience` and `photo_proof` in capabilities. Select one criterion per rule.
+
+| Criterion | Requirement |
+| --- | --- |
+| `verified_photo: true` | An accepted overall mark from either source |
+| `photo_proof: "pereval"` | A Pereval mark and at least one visible photo matched by Pereval |
+| `photo_proof: "pereval_cover"` | A selfie match on the first visible photo, even if the overall check is incomplete |
+
+Use two separate rules to require both Pereval checks. The [example](examples/photo-proof.ts) prepares a first rule without saving it. After the operator reviews the impact and approves the draft, submit the complete rule set.
+
+```ts
+// draft is the reviewed result of firstCoverRule(client).
+await client.audience.setPartner({
+  ...draft,
+  confirm: true,
+  confirm_photo_proof: true,
+});
+```
+
+The SDK never adds either confirmation. If the previous **or** new rules contain `photo_proof`, explicitly send `confirm_photo_proof: true` even when removing the last proof rule. The same applies to a member's rules, which also require `network_id`. Keep the current revision and any required mapping token. On 409, fetch the rules again and request a new review. On 422, inspect the error before changing the request.
+
+The last optional argument `profileVideoPlayback` declares whether the receiving client can play profile videos. Pass `true` or `false` per request. Omit it for unknown support. The SDK sends `X-Profile-Video-Playback` only on the ordinary feed, attribute feed, likes list and single incoming like. This supports aggregate comparisons. It grants no upload rights and records no human view.
+
+```ts
+await client.feed.list("me", { limit: 5 }, undefined, true);
+await client.attributes.feed("me", { locale: "en" }, undefined, false);
+await client.likes.list("me", 10, true);
+await client.likes.page("me", { limit: 10 }, false);
+await client.likes.incoming("me", peerId, true);
+```
+
+## API 2.4.0 features
 
 See the [example](examples/actions.ts) for a country search and per-member reaction settings. Check the capabilities of the partner key on every serving replica before enabling new options. Older servers can ignore new fields.
 

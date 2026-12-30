@@ -128,6 +128,7 @@ export type Profile = {
   actions?: PairActions;
   photo_paths?: string[];
   avatar_path?: string;
+  /** Zero-based Pereval selfie matches in visible photos, even on partial checks. */
   verified_photo_indexes?: number[];
   liked_you?: boolean;
   network_id: string;
@@ -145,7 +146,9 @@ export type Profile = {
   photos: Array<string>;
   videos?: Array<Video>;
   photo_verified: boolean;
+  /** A legacy platform mark. For older profiles the source may be unknown. */
   verified_by?: "partner";
+  verification_source?: "partner" | "pereval";
   intents: Array<string>;
   height_cm?: number;
   super_like?: {
@@ -336,7 +339,42 @@ export type ExchangeWrite = {
   partner_ids: Array<string>;
   confirm_close?: boolean;
 };
+const coverReasons = [
+  "cover_no_face",
+  "cover_multiple_faces",
+  "cover_too_small",
+  "cover_invalid",
+] as const;
+export type CoverReason = (typeof coverReasons)[number];
+export type CoverAdvice = {
+  reason: CoverReason;
+  /** One-based in submitted photos, excluding videos. Check the URL too. */
+  position: number;
+  url: string;
+};
+export type MemberRejectionReason =
+  | CoverReason
+  | "photo_nudity"
+  | "offensive_text"
+  | "contact_info"
+  | "photo_unavailable"
+  | "video_invalid"
+  | "video_too_long"
+  | "video_unavailable"
+  | "video_nudity";
+export type MemberRejectedEvent = EventEnvelope & {
+  type: "member.rejected";
+  data: {
+    member: string;
+    reason: MemberRejectionReason;
+    photo?: string;
+    video?: string;
+    materials?: ExcludedMaterial[];
+  };
+};
 export type MemberStatus = {
+  /** Optional owner advice. This alone never changes moderation or visibility. */
+  cover_advice?: CoverAdvice;
   network_id: string;
   network: boolean;
   moderation: "pending" | "ok" | "rejected";
@@ -438,6 +476,17 @@ export type AudienceRule = {
   until: "match" | "conversation" | "continuous";
 } & (
   | {
+      photo_proof: "pereval" | "pereval_cover";
+      verified_photo?: never;
+      member_countries?: never;
+      same_country?: never;
+      countries?: never;
+      genders?: never;
+      owner_first?: never;
+      condition?: never;
+    }
+  | {
+      photo_proof?: never;
       member_countries?: never;
       same_country?: never;
       verified_photo: true;
@@ -447,6 +496,7 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      photo_proof?: never;
       member_countries?: never;
       same_country?: never;
       countries: Array<string>;
@@ -456,6 +506,7 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      photo_proof?: never;
       member_countries?: never;
       same_country?: never;
       genders: Array<"male" | "female">;
@@ -465,6 +516,7 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      photo_proof?: never;
       member_countries?: never;
       same_country?: never;
       owner_first: true;
@@ -474,6 +526,7 @@ export type AudienceRule = {
       condition?: never;
     }
   | {
+      photo_proof?: never;
       member_countries?: never;
       same_country?: never;
       condition: AttributeCondition & { unknown: "exclude" };
@@ -483,6 +536,7 @@ export type AudienceRule = {
       owner_first?: never;
     }
   | {
+      photo_proof?: never;
       member_countries: string[];
       same_country?: never;
       verified_photo?: never;
@@ -493,6 +547,7 @@ export type AudienceRule = {
     }
   | {
       same_country: boolean;
+      photo_proof?: never;
       member_countries?: never;
       verified_photo?: never;
       countries?: never;
@@ -502,6 +557,8 @@ export type AudienceRule = {
     }
 );
 export type AudienceWrite = {
+  /** Supply true explicitly when either the old or the new rules use photo_proof. */
+  confirm_photo_proof?: boolean;
   network_id?: string;
   revision: number;
   confirm: true;
@@ -690,6 +747,7 @@ export type Capabilities = {
   attribute_mappings?: boolean;
   attribute_search?: boolean;
   attribute_audience?: boolean;
+  photo_proof?: boolean;
 
   chat_photos: boolean;
   chat_voice: boolean;
@@ -802,6 +860,22 @@ export class Webhooks {
       throw new Error("Invalid event envelope");
     return e as EventEnvelope;
   }
+}
+function validAdvice(value: unknown): value is CoverAdvice {
+  return (
+    object(value) &&
+    coverReasons.some((reason) => value.reason === reason) &&
+    typeof value.position === "number" &&
+    Number.isSafeInteger(value.position) &&
+    value.position > 0 &&
+    typeof value.url === "string" &&
+    value.url.length > 0
+  );
+}
+function playbackHeaders(value?: boolean) {
+  if (value !== undefined && typeof value !== "boolean")
+    throw new TypeError("profileVideoPlayback must be a boolean");
+  return { "X-Profile-Video-Playback": value?.toString() };
 }
 function withoutIntent<T extends object>(input: T): T {
   if (!("intent" in input)) return input;
@@ -1118,13 +1192,17 @@ export class Client {
       localId: string | number,
       input: AttributeFeedRequest,
       requestRef?: string,
+      profileVideoPlayback?: boolean,
     ): Promise<AttributeFeedPage> =>
       this.request<AttributeFeedPage>(
         "POST",
         `/v2/members/${segment(String(localId))}/attribute-feed`,
         {
           body: withoutIntent(input),
-          headers: { "X-Feed-Request-Ref": requestRef },
+          headers: {
+            "X-Feed-Request-Ref": requestRef,
+            ...playbackHeaders(profileVideoPlayback),
+          },
         },
       ),
   };
@@ -1212,11 +1290,15 @@ export class Client {
     summaries: async (filters?: MemberFilters): Promise<MemberSummaries> =>
       this.request<MemberSummaries>("GET", `/v2/members`, { query: filters }),
     /** Check the current moderation decision for your own member. */
-    status: async (localId: string | number): Promise<MemberStatus> =>
-      this.request<MemberStatus>(
+    status: async (localId: string | number): Promise<MemberStatus> => {
+      const status = await this.request<MemberStatus>(
         "GET",
         `/v2/members/${segment(String(localId))}/status`,
-      ),
+      );
+      // A malformed optional suggestion cannot invalidate a moderation decision.
+      if (!validAdvice(status.cover_advice)) delete status.cover_advice;
+      return status;
+    },
     /** Counts for the home screen without downloading profiles or conversations. */
     counters: async (localId: string | number): Promise<MemberCounters> =>
       this.request<MemberCounters>(
@@ -1269,10 +1351,14 @@ export class Client {
       id: string,
       filters?: FeedFilters,
       requestRef?: string,
+      profileVideoPlayback?: boolean,
     ): Promise<FeedPage> =>
       this.request<FeedPage>("GET", `/v2/members/${segment(id)}/feed`, {
         query: feedQuery(filters),
-        headers: { "X-Feed-Request-Ref": requestRef },
+        headers: {
+          "X-Feed-Request-Ref": requestRef,
+          ...playbackHeaders(profileVideoPlayback),
+        },
       }),
   };
   readonly likes = {
@@ -1306,19 +1392,26 @@ export class Client {
       }),
 
     /** Supports direction, count_only, limit and cursor. */
-    page: async (localId: string, filters: Query): Promise<Payload> =>
+    page: async (
+      localId: string,
+      filters: Query,
+      profileVideoPlayback?: boolean,
+    ): Promise<Payload> =>
       this.request<Payload>("GET", `/v2/members/${segment(localId)}/likes`, {
         query: filters,
+        headers: playbackHeaders(profileVideoPlayback),
       }),
 
     /** Open a like notification or find the resulting match. */
     incoming: async (
       localId: string | number,
       networkId: string,
+      profileVideoPlayback?: boolean,
     ): Promise<IncomingLikeResult> =>
       this.request<IncomingLikeResult>(
         "GET",
         `/v2/members/${segment(String(localId))}/likes/${segment(String(networkId))}`,
+        { headers: playbackHeaders(profileVideoPlayback) },
       ),
 
     create: async (like: LikeInput, actionRef?: string): Promise<LikeResult> =>
@@ -1350,9 +1443,14 @@ export class Client {
       }),
     dislikeBatch: async (items: Payload[]): Promise<Payload> =>
       this.request<Payload>("POST", `/v2/dislikes`, { body: { items: items } }),
-    list: async (id: string, limit?: number): Promise<LikePage> =>
+    list: async (
+      id: string,
+      limit?: number,
+      profileVideoPlayback?: boolean,
+    ): Promise<LikePage> =>
       this.request<LikePage>("GET", `/v2/members/${segment(id)}/likes`, {
         query: { limit: limit },
+        headers: playbackHeaders(profileVideoPlayback),
       }),
   };
   readonly integration = {
