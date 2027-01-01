@@ -9,6 +9,8 @@ cd "$tmp"
 echo '{"private":true}' > package.json
 npm install --ignore-scripts --no-audit --no-fund "./$archive"
 echo 'import { Client } from "pereval-dating";
+const agent = new Client("", { mcpKey: "example" });
+if (typeof agent.mcp.call !== "function") throw new Error("Missing MCP service");
 const client = new Client("example");
 if (typeof client.attributes.feed !== "function" || typeof client.audience.setPartner !== "function" || typeof client.reactions.receipt !== "function" || typeof client.exchange.get !== "function") throw new Error("Missing API 2.3");
 if (typeof client.actions.getMember !== "function" || typeof client.actions.setMember !== "function" || typeof client.commerce.sendSuperlike !== "function" || typeof client.commerce.resolveSuperlike !== "function") throw new Error("Missing API 2.4");

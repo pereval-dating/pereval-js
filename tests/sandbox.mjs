@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { Client, ApiError } from "pereval-dating";
 
@@ -9,7 +10,7 @@ const [a, b] = ["PARTNER_A", "PARTNER_B"].map(
 for (const client of [a, b]) {
   const caps = await client.capabilities.get();
   assert.equal(caps.mode, "sandbox");
-  assert.equal(caps.protocol_version, "1.0.1");
+  assert.equal(caps.protocol_version, "2.0.0");
   await client.health.ready();
   assert.ok((await client.languages.list()).translated.includes("en"));
 }
@@ -20,7 +21,7 @@ function profile(name, gender) {
   return {
     display_name: name,
     gender,
-    birth_year: new Date().getUTCFullYear() - 31,
+    birth_date: new Date().getUTCFullYear() - 31 + "-03-20",
     age_min: 25,
     age_max: 40,
     languages: ["en"],
@@ -31,7 +32,7 @@ function profile(name, gender) {
       given_at: new Date().toISOString(),
       text_version: "2026-10-24",
     },
-    photos: ["https://example.com/" + name + ".jpg"],
+    photos: ["https://pereval.dating/sandbox/6.png"],
   };
 }
 try {
@@ -42,6 +43,15 @@ try {
   ]);
   assert.equal(batch.items[0].network_id, x.network_id);
   assert.equal((await b.members.touchBatch([bob])).updated, 1);
+  for (let attempt = 0; ; attempt++) {
+    const [left, right] = await Promise.all([
+      a.members.status(alice),
+      b.members.status(bob),
+    ]);
+    if (left.visible && right.visible) break;
+    if (attempt === 19) throw new Error("Sandbox profiles are not visible");
+    await delay(3000);
+  }
   assert.ok(
     (await a.feed.list(alice)).items.some((p) => p.network_id === y.network_id),
   );

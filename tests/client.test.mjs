@@ -180,3 +180,39 @@ test("no key fallback between REST and MCP", async () => {
   await assert.rejects(api.mcp.call("tools/list"), /Missing MCP key/);
   await assert.rejects(agent.capabilities.get(), /Missing API key/);
 });
+
+test("MCP-only client keeps the public demo anonymous", async () => {
+  const requests = [];
+  const agent = new Client("", {
+    mcpKey: "agent",
+    transport: async (req) => {
+      requests.push([
+        new URL(req.url).pathname,
+        req.headers.get("authorization"),
+      ]);
+      return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+    },
+  });
+  await agent.mcp.call("tools/list");
+  await agent.mcp.demo("tools/list");
+  assert.deepEqual(requests, [
+    ["/mcp", "Bearer agent"],
+    ["/mcp/demo", null],
+  ]);
+});
+
+test("rejected MCP call is never retried with the REST key", async () => {
+  const keys = [];
+  const client = new Client("rest", {
+    mcpKey: "agent",
+    transport: async (req) => {
+      keys.push(req.headers.get("authorization"));
+      return Response.json({ error: "unauthorized" }, { status: 401 });
+    },
+  });
+  await assert.rejects(
+    client.mcp.call("tools/list"),
+    (e) => e instanceof ApiError && e.status === 401,
+  );
+  assert.deepEqual(keys, ["Bearer agent"]);
+});

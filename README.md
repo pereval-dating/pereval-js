@@ -7,14 +7,16 @@
 
 Server-side client for the Pereval partner API 2.5.0. Keep partner keys on your server. Use separate credentials, event cursors and storage for sandbox and live.
 
-The SDK covers **92 HTTP operations** in the [API specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Use a standard MCP client for the separate [interactive playground](https://pereval.dating/en/docs/agent-kit/#mcp-playground). Check capabilities with your sandbox key before enabling optional features.
+The SDK covers **92 of 93 HTTP operations** in the [API specification](https://pereval.dating/openapi.yaml), including the optional commerce pilot. Use a standard MCP client for the separate [interactive playground](https://pereval.dating/en/docs/agent-kit/#mcp-playground). Check capabilities with your sandbox key before enabling optional features.
 
-## Separate MCP credentials (unreleased)
+## Separate MCP credentials in SDK 2.6.0
 
-This change requires a server that accepts dedicated MCP credentials. Give the
-agent only `PEREVAL_MCP_KEY` for its environment. Pass it as `mcpKey` to
-call `/mcp`. The client never substitutes the REST key. Existing REST clients
-keep their API key. The public demo sends neither credential.
+[Issue an MCP key](https://pereval.dating/en/docs/agent-kit/#mcp-setup) for the
+selected TEST or LIVE connection. Give the agent only `PEREVAL_MCP_KEY` and
+pass it as `mcpKey`. Partner calls to `/mcp` now require this key.
+Keep the REST key and webhook secret in the application. If you shared a REST
+key with an agent, rotate that key in the application and revoke the old one.
+The SDK never substitutes one key for the other. The public demo sends neither.
 
 ```js
 import { Client } from "pereval-dating";
@@ -26,18 +28,19 @@ Check `tools/list` for this connection. The default LIVE tools are
 `capabilities` and `list_languages`. Diagnostics, aggregate analytics and
 platform settings require additional grants. Member data, actions, events and commerce
 are available over MCP only in TEST. Keep actual user operations in the
-application's REST client. Check the mode before test writes and inspect
-`isError` on tool results even after HTTP success.
+application's REST client. Before a test write, call the `capabilities` tool
+and require `structuredContent.mode` to equal `sandbox`. Stop on any error,
+including `isError: true` in a successful HTTP response.
 
 ## Installation
 
 Use Node.js 20 or newer. The package includes ESM and CommonJS entry points and TypeScript declarations.
 
 ```sh
-npm install --save-exact https://pereval.dating/sdk/pereval-dating-2.5.0.tgz
+npm install --save-exact https://pereval.dating/sdk/pereval-dating-2.6.0.tgz
 ```
 
-To build from source, check out `v2.5.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.5.0.tgz`.
+To build from source, check out `v2.6.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.6.0.tgz`.
 
 Set `PEREVAL_API_KEY` to your sandbox key. The [quickstart](examples/quickstart.ts) checks the mode without writing data.
 
@@ -88,7 +91,7 @@ Run `npm test`. Tests use local transports and require no partner credentials.
 
 ## Sandbox integration test
 
-Use two dedicated test partners with a small feed. Set `PARTNER_A` and `PARTNER_B` through your environment. Optionally set `PEREVAL_ORIGIN` to a trusted HTTPS API origin. Run `npm run test:sandbox` after installing dependencies. The test checks both partners for sandbox mode before writing. It creates two synthetic members, verifies batch updates, discovery, mutual likes, message deduplication, read receipts, event pagination and validation errors, then requests removal of its test members. Test events can still reach configured webhooks. Run this separately from the offline suite.
+Use two dedicated TEST connections with a small feed and no other event readers. Set `PARTNER_A` and `PARTNER_B` to their REST API keys in the environment. This scenario uses REST only. Optionally set `PEREVAL_ORIGIN` to a trusted HTTPS API origin. Run `npm run test:sandbox` after installing dependencies. The test checks both partners for sandbox mode before writing. It creates two synthetic members, verifies batch updates, discovery, mutual likes, message deduplication, read receipts, event pagination and validation errors, then requests removal of its test members. Test events can still reach configured webhooks. Run this separately from the offline suite.
 
 MIT license.
 
