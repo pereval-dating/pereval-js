@@ -21,6 +21,7 @@ export type Logger = (entry: LogEntry) => void | Promise<void>;
 export interface Options {
   origin?: string;
   webhookSecret?: string;
+  mcpKey?: string;
   commerceKey?: string;
   timeoutMs?: number;
   transport?: Transport;
@@ -930,6 +931,7 @@ function validateSuperlikeReceipt(value: Payload, resolve: boolean): void {
 
 export class Client {
   #key: string;
+  #mcpKey: string;
   #origin: string;
   #commerce: string;
   #timeout: number;
@@ -939,7 +941,8 @@ export class Client {
   constructor(apiKey: string, options: Options = {}) {
     const origin = new URL(options.origin ?? "https://api.pereval.dating");
     if (
-      !apiKey.trim() ||
+      (!apiKey.trim() && !options.mcpKey?.trim()) ||
+      /[\r\n]/.test(options.mcpKey ?? "") ||
       /[\r\n]/.test(apiKey) ||
       origin.protocol !== "https:" ||
       origin.username ||
@@ -948,8 +951,9 @@ export class Client {
       origin.search ||
       origin.hash
     )
-      throw new TypeError("Expected an API key and HTTPS origin");
+      throw new TypeError("Expected an API or MCP key and HTTPS origin");
     this.#key = apiKey;
+    this.#mcpKey = options.mcpKey ?? "";
     this.#origin = origin.origin;
     this.#commerce = options.commerceKey ?? "";
     this.#timeout = options.timeoutMs ?? 20000;
@@ -981,8 +985,18 @@ export class Client {
       if (v != null) url.searchParams.set(k, String(v));
     const headers = new Headers({ "Content-Type": "application/json" });
     const probe = path === "/healthz" || path === "/readyz";
-    if (!probe && path !== "/mcp/demo" && !path.startsWith("/v2/media/video/"))
-      headers.set("Authorization", "Bearer " + this.#key);
+    if (
+      !probe &&
+      path !== "/mcp/demo" &&
+      !path.startsWith("/v2/media/video/")
+    ) {
+      const key = path === "/mcp" ? this.#mcpKey : this.#key;
+      if (!key.trim())
+        throw new TypeError(
+          path === "/mcp" ? "Missing MCP key" : "Missing API key",
+        );
+      headers.set("Authorization", "Bearer " + key);
+    }
     const paid =
       path === superlikesPath || path === superlikesPath + "/resolve";
     if (paid) {
