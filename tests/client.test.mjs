@@ -10,6 +10,7 @@ test("all routes and authentication", async () => {
   const seen = new Set();
   const c = new Client("partner", {
     commerceKey: "shop",
+    mcpKey: "mcp-test",
     transport: async (r) => {
       const path = new URL(r.url).pathname;
       seen.add(r.method + " " + path);
@@ -19,7 +20,9 @@ test("all routes and authentication", async () => {
         r.headers.get("authorization"),
         probe || path === "/mcp/demo" || path.startsWith("/v2/media/video/")
           ? null
-          : "Bearer partner",
+          : path === "/mcp"
+            ? "Bearer mcp-test"
+            : "Bearer partner",
       );
       assert.equal(
         r.headers.get("x-commerce-key"),
@@ -145,7 +148,8 @@ test("reject invalid inputs, redirects and failed requests without retry", async
       ApiError,
     );
   await assert.rejects(
-    new Client("test", {
+    new Client("", {
+      mcpKey: "mcp-test",
       transport: async () =>
         Response.json({ error: { code: -1, message: "bad" } }),
     }).mcp.call("method"),
@@ -167,4 +171,12 @@ test("verify original webhook bytes and validate envelope", () => {
   assert.deepEqual(hooks.parse(bytes, sign(bytes)), event);
   assert.equal(hooks.verify(bytes, sign("other")), false);
   assert.throws(() => hooks.parse("{}", sign("{}")));
+});
+
+test("no key fallback between REST and MCP", async () => {
+  const transport = async () => assert.fail("unexpected request");
+  const api = new Client("rest", { transport });
+  const agent = new Client("", { mcpKey: "mcp", transport });
+  await assert.rejects(api.mcp.call("tools/list"), /Missing MCP key/);
+  await assert.rejects(agent.capabilities.get(), /Missing API key/);
 });
