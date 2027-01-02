@@ -37,8 +37,10 @@ including `isError: true` in a successful HTTP response.
 Use Node.js 20 or newer. The package includes ESM and CommonJS entry points and TypeScript declarations.
 
 ```sh
-npm install --save-exact https://pereval.dating/sdk/pereval-dating-2.6.0.tgz
+npm install --save-exact pereval-dating@2.6.0
 ```
+
+The [npm package](https://www.npmjs.com/package/pereval-dating/v/2.6.0) is also available as a [standalone archive](https://pereval.dating/sdk/pereval-dating-2.6.0.tgz) with its [SHA-256 checksum](https://pereval.dating/sdk/pereval-dating-2.6.0.tgz.sha256).
 
 To build from source, check out `v2.6.0`, run `npm ci && npm test && npm pack` and install the archive with `npm install /path/to/pereval-dating-2.6.0.tgz`.
 
